@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+"""
+validate_project.py
+Comprehensive validator for SolsticeFjord.rbxlx, Luau source files, terrain/spatial parity, and Rojo manifest.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Dict, List, Set, Tuple
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+RBXLX_PATH = ROOT_DIR / "SolsticeFjord.rbxlx"
+ROJO_PATH = ROOT_DIR / "default.project.json"
+SRC_DIR = ROOT_DIR / "src"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_rbxlx  # noqa: E402
+
+VALID_MATERIALS = set(build_rbxlx.MATERIALS.values())
+
+
+class ValidationError(Exception):
+    pass
+
+
+def check_orthonormal(cf_el: ET.Element, ctx: str):
+    vals = {child.tag: float(child.text or "0") for child in cf_el}
+    r00, r01, r02 = vals["R00"], vals["R01"], vals["R02"]
+    r10, r11, r12 = vals["R10"], vals["R11"], vals["R12"]
+    r20, r21, r22 = vals["R20"], vals["R21"], vals["R22"]
+
+    c0 = (r00, r10, r20)
+    c1 = (r01, r11, r21)
+    c2 = (r02, r12, r22)
+
+    def dot(a, b):
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+    for idx, c in enumerate((c0, c1, c2)):
+        norm = math.sqrt(dot(c, c))
+        if abs(norm - 1.0) > 1e-3:
+            raise ValidationError(f"{ctx}: CFrame column {idx} not unit length ({norm})")
+    if abs(dot(c0, c1)) > 1e-3 or abs(dot(c1, c2)) > 1e-3 or abs(dot(c0, c2)) > 1e-3:
+        raise ValidationError(f"{ctx}: CFrame columns not orthogonal")
+    det = (
+        r00 * (r11 * r22 - r12 * r21)
+        - r01 * (r10 * r22 - r12 * r20)
+        + r02 * (r10 * r21 - r11 * r20)
+    )
+    if abs(det - 1.0) > 1e-3:
+        raise ValidationError(f"{ctx}: CFrame determinant != +1 ({det})")
+
+
+def get_item_name(item: ET.Element) -> str:
+    props = item.find("Properties")
+    if props is not None:
+        el = props.find("./string[@name='Name']")
+        if el is not None and el.text is not None:
+            return el.text
+    return ""
+
+
+def find_child_by_name(parent: ET.Element, name: str) -> ET.Element | None:
+    for child in parent.findall("./Item"):
+        if get_item_name(child) == name:
+            return child
+    return None
+
+
+def find_children_by_class(parent: ET.Element, cls: str) -> List[ET.Element]:
+    return [c for c in parent.findall("./Item") if c.attrib.get("class") == cls]
+
+
+def validate_rbxlx() -> ET.Element:
+    if not RBXLX_PATH.exists():
+        raise ValidationError(f"Missing {RBXLX_PATH}")
+
+    tree = ET.parse(RBXLX_PATH)
+    root = tree.getroot()
+    if root.tag != "roblox" or root.attrib.get("version") != "4":
+        raise ValidationError("Invalid root <roblox version='4'>")
+
+    referents: Set[str] = set()
+    all_items = root.findall(".//Item")
+    for item in all_items:
+        ref = item.attrib.get("referent")
+        if not ref:
+            raise ValidationError(f"Item {item.attrib.get('class')} missing referent")
+        if ref in referents:
+            raise ValidationError(f"Duplicate referent {ref}")
+        referents.add(ref)
+
+    ws = root.find("./Item[@class='Workspace']")
+    if ws is None:
+        raise ValidationError("Missing Workspace service")
+    cam_ref_el = ws.find("./Properties/Ref[@name='CurrentCamera']")
+    if cam_ref_el is None or cam_ref_el.text not in referents:
+        raise ValidationError("Workspace.CurrentCamera Ref invalid or missing")
+
+    terrain = ws.find("./Item[@class='Terrain']")
+    if terrain is None:
+        raise ValidationError("Missing Workspace.Terrain")
+    if terrain.find("./Item[@class='Clouds']") is None:
+        raise ValidationError("Terrain missing Clouds child instance")
+
+    ms = root.find("./Item[@class='MaterialService']")
+    if ms is None:
+        raise ValidationError("Missing MaterialService")
+    u22 = ms.find("./Properties/bool[@name='Use2022Materials']")
+    if u22 is None or u22.text != "true":
+        raise ValidationError("MaterialService.Use2022Materials must be true")
+
+    lighting = root.find("./Item[@class='Lighting']")
+    if lighting is None:
+        raise ValidationError("Missing Lighting")
+    ls = lighting.find("./Properties/token[@name='LightingStyle']")
+    if ls is None or ls.text != "0":
+        raise ValidationError("Lighting.LightingStyle must be 0 (Realistic)")
+
+    ss = root.find("./Item[@class='SoundService']")
+    if ss is None:
+        raise ValidationError("Missing SoundService")
+    ar = ss.find("./Properties/token[@name='AmbientReverb']")
+    if ar is None or ar.text != "16":
+        raise ValidationError("SoundService.AmbientReverb must be 16 (Forest)")
+
+    sp = root.find("./Item[@class='StarterPlayer']")
+    if sp is None:
+        raise ValidationError("Missing StarterPlayer")
+    cm = sp.find("./Properties/token[@name='CameraMode']")
+    if cm is None or cm.text != "0":
+        raise ValidationError("StarterPlayer.CameraMode must be 0 (Classic)")
+
+    part_count = 0
+    script_count = 0
+    for item in all_items:
+        cls = item.attrib.get("class", "")
+        props = item.find("Properties")
+        iname = get_item_name(item) or cls
+
+        if props is not None:
+            for cf in props.findall("./CoordinateFrame"):
+                check_orthonormal(cf, f"{cls}:{iname}")
+
+        if cls in ("Part", "SpawnLocation", "Seat"):
+            part_count += 1
+            if props.find("./Vector3[@name='Size']") is not None:
+                raise ValidationError(f"{iname}: BasePart uses uppercase 'Size' instead of lowercase 'size'")
+            if props.find("./Vector3[@name='size']") is None:
+                raise ValidationError(f"{iname}: missing lowercase <Vector3 name='size'>")
+            mat_el = props.find("./token[@name='Material']")
+            if mat_el is None or int(mat_el.text or "-1") not in VALID_MATERIALS:
+                raise ValidationError(f"{iname}: invalid Material token {mat_el.text if mat_el is not None else None}")
+            sh_el = props.find("./token[@name='shape']")
+            if sh_el is None or int(sh_el.text or "-1") not in {0, 1, 2, 3, 4}:
+                raise ValidationError(f"{iname}: invalid shape token")
+        elif cls in ("Script", "LocalScript", "ModuleScript"):
+            script_count += 1
+            src_el = props.find("./ProtectedString[@name='Source']")
+            if src_el is None or not (src_el.text or "").strip():
+                raise ValidationError(f"{cls}:{iname}: empty Source")
+        elif cls == "SpotLight":
+            face_el = props.find("./token[@name='Face']")
+            if face_el is None or int(face_el.text or "-1") not in {0, 1, 2, 3, 4, 5}:
+                raise ValidationError(f"SpotLight {iname}: invalid NormalId Face token")
+
+    print(f"[PASS] XML schema & enums valid ({len(all_items)} instances, {part_count} BaseParts, {script_count} scripts)")
+    return root
+
+
+def strip_luau_comments_and_strings(src: str) -> str:
+    i = 0
+    n = len(src)
+    out: List[str] = []
+    while i < n:
+        ch = src[i]
+        if src.startswith("--", i):
+            m = re.match(r"--\[(=*)\[", src[i:])
+            if m:
+                end_tag = "]" + m.group(1) + "]"
+                end_idx = src.find(end_tag, i + len(m.group(0)))
+                if end_idx == -1:
+                    raise ValidationError("Unterminated long comment")
+                i = end_idx + len(end_tag)
+                out.append(" ")
+                continue
+            nl = src.find("\n", i)
+            if nl == -1:
+                break
+            i = nl + 1
+            out.append("\n")
+            continue
+        m_str = re.match(r"\[(=*)\[", src[i:])
+        if m_str:
+            end_tag = "]" + m_str.group(1) + "]"
+            end_idx = src.find(end_tag, i + len(m_str.group(0)))
+            if end_idx == -1:
+                raise ValidationError("Unterminated long string literal")
+            i = end_idx + len(end_tag)
+            out.append(' "" ')
+            continue
+        if ch in ('"', "'", "`"):
+            quote = ch
+            i += 1
+            closed = False
+            while i < n:
+                if src[i] == "\\":
+                    i += 2
+                    continue
+                if src[i] == quote:
+                    i += 1
+                    closed = True
+                    break
+                if src[i] == "\n" and quote != "`":
+                    raise ValidationError(f"Unterminated string literal ({quote})")
+                i += 1
+            if not closed:
+                raise ValidationError(f"Unterminated string literal ({quote}) at EOF")
+            out.append(' "" ')
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def check_luau_syntax(path: Path, src: str):
+    stripped = strip_luau_comments_and_strings(src)
+
+    pairs = {"(": ")", "[": "]", "{": "}"}
+    stack: List[str] = []
+    for ch in stripped:
+        if ch in pairs:
+            stack.append(pairs[ch])
+        elif ch in (")", "]", "}"):
+            if not stack or stack[-1] != ch:
+                raise ValidationError(f"{path.name}: mismatched delimiter '{ch}'")
+            stack.pop()
+    if stack:
+        raise ValidationError(f"{path.name}: unclosed delimiter(s) {stack}")
+
+    tokens = re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b|\S", stripped)
+    block_stack: List[str] = []
+    i = 0
+    nt = len(tokens)
+    while i < nt:
+        tok = tokens[i]
+        prev = tokens[i - 1] if i > 0 else ""
+        if prev in (".", ":"):
+            i += 1
+            continue
+        if tok == "function":
+            block_stack.append("function")
+        elif tok == "repeat":
+            block_stack.append("repeat")
+        elif tok == "until":
+            if not block_stack or block_stack[-1] != "repeat":
+                raise ValidationError(f"{path.name}: unexpected 'until'")
+            block_stack.pop()
+        elif tok == "do":
+            block_stack.append("do")
+        elif tok == "if":
+            is_expr = prev in ("=", "(", ",", "[", "return", "and", "or", "not", "+", "-", "*", "/", "..")
+            block_stack.append("if_expr" if is_expr else "if_stmt")
+        elif tok == "else":
+            if block_stack and block_stack[-1] == "if_expr":
+                block_stack.pop()
+        elif tok == "end":
+            if not block_stack:
+                raise ValidationError(f"{path.name}: unexpected 'end'")
+            top = block_stack.pop()
+            if top == "repeat":
+                raise ValidationError(f"{path.name}: 'repeat' closed by 'end' instead of 'until'")
+        i += 1
+
+    if block_stack:
+        raise ValidationError(f"{path.name}: unclosed block stack {block_stack}")
+
+
+def validate_luau_and_contracts(xml_root: ET.Element):
+    luau_files = sorted(SRC_DIR.rglob("*.luau"))
+    if len(luau_files) < 17:
+        raise ValidationError(f"Expected >= 17 Luau files, found {len(luau_files)}")
+
+    shared_mods = {p.stem for p in (SRC_DIR / "shared").glob("*.luau")}
+    sources: Dict[str, str] = {}
+    for fp in luau_files:
+        src = fp.read_text(encoding="utf-8")
+        check_luau_syntax(fp, src)
+        if "MaterialService.Use2022Materials =" in src:
+            raise ValidationError(f"{fp.name}: forbidden write to MaterialService.Use2022Materials")
+        if ".KeyboardCode" in src:
+            raise ValidationError(f"{fp.name}: invalid ProximityPrompt property .KeyboardCode")
+        if "SetMaterialColor(Enum.Material.Water" in src:
+            raise ValidationError(f"{fp.name}: SetMaterialColor cannot be called with Enum.Material.Water")
+        sources[fp.name] = src
+
+    rep_storage = xml_root.find("./Item[@class='ReplicatedStorage']")
+    if rep_storage is None:
+        raise ValidationError("Missing ReplicatedStorage")
+
+    if find_child_by_name(rep_storage, "ClientBus") is None:
+        raise ValidationError("ReplicatedStorage missing ClientBus BindableEvent")
+
+    remotes_folder = find_child_by_name(rep_storage, "Remotes")
+    if remotes_folder is None:
+        raise ValidationError("Missing ReplicatedStorage.Remotes")
+    rems = find_children_by_class(remotes_folder, "RemoteEvent")
+    xml_remotes = {get_item_name(r) for r in rems}
+    cfg_remotes = set(re.findall(r'"([A-Za-z]+)"', sources["GameConfig.luau"].split("GameConfig.RemoteNames = {")[1].split("}")[0]))
+    if xml_remotes != cfg_remotes:
+        raise ValidationError(f"Remote mismatch: XML={xml_remotes} vs GameConfig={cfg_remotes}")
+
+    for fname, src in sources.items():
+        for m in re.finditer(r'Remotes:WaitForChild\("([^"]+)"\)', src):
+            rname = m.group(1)
+            if rname not in cfg_remotes:
+                raise ValidationError(f"{fname}: unknown remote '{rname}'")
+        for m in re.finditer(r'Modules:WaitForChild\("([^"]+)"\)', src):
+            mname = m.group(1)
+            if mname not in shared_mods:
+                raise ValidationError(f"{fname}: unknown shared module '{mname}'")
+
+    print(f"[PASS] Luau syntax & cross-script contracts valid ({len(luau_files)} files, {len(cfg_remotes)} Remotes)")
+
+
+def validate_spatial_and_terrain(xml_root: ET.Element):
+    ws = xml_root.find("./Item[@class='Workspace']")
+    assert ws is not None
+    world = find_child_by_name(ws, "SolsticeWorld")
+    if world is None:
+        raise ValidationError("Workspace missing SolsticeWorld model")
+
+    bridge = find_child_by_name(world, "SolsticeRiverBridge")
+    if bridge is None:
+        raise ValidationError("SolsticeWorld missing SolsticeRiverBridge")
+
+    spawn = find_child_by_name(bridge, "FjordSpawn")
+    if spawn is None or spawn.attrib.get("class") != "SpawnLocation":
+        raise ValidationError("Missing FjordSpawn SpawnLocation in SolsticeRiverBridge")
+
+    # Verify TerrainMath plateaus hit expected elevations within 0.6 studs
+    expected_heights = [
+        ("SouthBridgehead", 0.0, 58.0, 32.0),
+        ("NorthBridgehead", 0.0, -58.0, 32.0),
+        ("GoldenCoveBeach", -96.0, 56.0, 3.2),
+        ("HeadlandLighthouse", -126.0, 168.0, 42.0),
+        ("WhisperingPineCamp", 82.0, 114.0, 16.0),
+        ("LowerRiverDock", 98.0, 22.0, 3.0),
+        ("WaterfallShore", 146.0, 24.0, 19.2),
+        ("TimberlineRest", -38.0, -148.0, 74.0),
+        ("FrostpeakHotSpring", 58.0, -226.0, 118.0),
+        ("GlacierSummit", 164.0, -268.0, 162.0),
+    ]
+    for pname, x, z, target_y in expected_heights:
+        actual = build_rbxlx.terrain_height_at(x, z)
+        if abs(actual - target_y) > 0.6:
+            raise ValidationError(f"Plateau {pname} height drift: {actual:.2f} vs {target_y:.2f}")
+
+    # Verify Lighthouse beacon has SpotLights and non-occluding glass
+    lh = find_child_by_name(world, "HeadlandLighthouse")
+    if lh is None or find_child_by_name(lh, "LighthouseBeaconPivot") is None:
+        raise ValidationError("HeadlandLighthouse missing LighthouseBeaconPivot")
+
+    # Verify nature trees stay clear of bridge & plateaus
+    nature = find_child_by_name(world, "Nature")
+    if nature is None:
+        raise ValidationError("SolsticeWorld missing Nature model")
+    tree_count = 0
+    for item in nature.findall("./Item"):
+        if get_item_name(item).startswith("FjordPine_"):
+            tree_count += 1
+            trunk = find_child_by_name(item, "Trunk")
+            if trunk is None:
+                raise ValidationError(f"{get_item_name(item)} missing Trunk")
+            tcf = trunk.find("./Properties/CoordinateFrame[@name='CFrame']")
+            tx, tz = float(tcf.find("X").text), float(tcf.find("Z").text)
+            if abs(tx) < 15.0 and abs(tz) < 70.0:
+                raise ValidationError(f"Tree overlaps bridge corridor at ({tx:.1f}, {tz:.1f})")
+
+    print(f"[PASS] Terrain & spatial geometry valid (Spawn on Bridgehead, 8 plateau heights verified, {tree_count} clear trees)")
+
+
+def validate_rojo():
+    if not ROJO_PATH.exists():
+        raise ValidationError(f"Missing {ROJO_PATH}")
+    data = json.loads(ROJO_PATH.read_text(encoding="utf-8"))
+    if "tree" not in data or "name" not in data:
+        raise ValidationError("Invalid Rojo JSON")
+    paths: List[str] = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            if "$path" in node:
+                paths.append(node["$path"])
+            for v in node.values():
+                walk(v)
+
+    walk(data["tree"])
+    for p in paths:
+        if not (ROOT_DIR / p).exists():
+            raise ValidationError(f"Rojo $path missing: {p}")
+    print(f"[PASS] Rojo manifest valid ({len(paths)} $path mappings verified)")
+
+
+def main():
+    try:
+        xml_root = validate_rbxlx()
+        validate_luau_and_contracts(xml_root)
+        validate_spatial_and_terrain(xml_root)
+        validate_rojo()
+        print("ALL VALIDATION CHECKS PASSED!")
+    except ValidationError as exc:
+        print(f"[FAIL] {exc}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

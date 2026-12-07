@@ -1,0 +1,310 @@
+--!strict
+-- TerrainMath.luau
+-- Deterministic coastal-to-alpine fjord heightfield, trail network, river canyon, and biome classification.
+-- Kept in 1:1 sync with tools/build_rbxlx.py and validated by tools/validate_project.py.
+
+local TerrainMath = {}
+
+TerrainMath.SEA_LEVEL = 0.0
+TerrainMath.WATERFALL_POOL_WATER_Y = 18.0
+TerrainMath.HOTSPRING_WATER_Y = 117.4
+
+export type PlateauDef = {
+	id: string,
+	x: number,
+	z: number,
+	y: number,
+	flatR: number,
+	blendR: number,
+}
+
+export type TrailSeg = {
+	ax: number,
+	az: number,
+	ay: number,
+	bx: number,
+	bz: number,
+	by: number,
+}
+
+TerrainMath.Plateaus = {
+	{ id = "SouthBridgehead", x = 0, z = 58, y = 32.0, flatR = 14, blendR = 26 },
+	{ id = "NorthBridgehead", x = 0, z = -58, y = 32.0, flatR = 14, blendR = 26 },
+	{ id = "GoldenCoveBeach", x = -96, z = 56, y = 3.2, flatR = 15, blendR = 32 },
+	{ id = "HeadlandLighthouse", x = -126, z = 168, y = 42.0, flatR = 18, blendR = 42 },
+	{ id = "WhisperingPineCamp", x = 82, z = 114, y = 16.0, flatR = 20, blendR = 38 },
+	{ id = "LowerRiverDock", x = 98, z = 22, y = 3.0, flatR = 9, blendR = 22 },
+	{ id = "WaterfallShore", x = 146, z = 24, y = 19.2, flatR = 12, blendR = 28 },
+	{ id = "TimberlineRest", x = -38, z = -148, y = 74.0, flatR = 16, blendR = 36 },
+	{ id = "FrostpeakHotSpring", x = 58, z = -226, y = 118.0, flatR = 28, blendR = 48 },
+	{ id = "GlacierSummit", x = 164, z = -268, y = 162.0, flatR = 18, blendR = 46 },
+} :: { PlateauDef }
+
+TerrainMath.Trails = {
+	-- Westward Bridge -> Golden Cove -> Headland Lighthouse
+	{ ax = 0, az = 58, ay = 32.0, bx = -52, bz = 62, by = 16.0 },
+	{ ax = -52, az = 62, ay = 16.0, bx = -96, bz = 56, by = 3.2 },
+	{ ax = -96, az = 56, ay = 3.2, bx = -112, bz = 112, by = 22.0 },
+	{ ax = -112, az = 112, ay = 22.0, bx = -126, bz = 168, by = 42.0 },
+
+	-- Eastward Bridge -> Whispering Pine Camp -> Lower Dock & Waterfall
+	{ ax = 0, az = 58, ay = 32.0, bx = 44, bz = 88, by = 24.0 },
+	{ ax = 44, az = 88, ay = 24.0, bx = 82, bz = 114, by = 16.0 },
+	{ ax = 82, az = 114, ay = 16.0, bx = 88, bz = 68, by = 9.5 },
+	{ ax = 88, az = 68, ay = 9.5, bx = 98, bz = 22, by = 3.0 },
+	{ ax = 82, az = 114, ay = 16.0, bx = 118, bz = 68, by = 17.5 },
+	{ ax = 118, az = 68, ay = 17.5, bx = 146, bz = 24, by = 19.2 },
+
+	-- Northward Bridge -> Timberline -> Frostpeak Hot Spring -> Glacier Summit
+	{ ax = 0, az = -58, ay = 32.0, bx = -22, bz = -104, by = 53.0 },
+	{ ax = -22, az = -104, ay = 53.0, bx = -38, bz = -148, by = 74.0 },
+	{ ax = -38, az = -148, ay = 74.0, bx = 12, bz = -190, by = 96.0 },
+	{ ax = 12, az = -190, ay = 96.0, bx = 58, bz = -226, by = 118.0 },
+	{ ax = 58, az = -226, ay = 118.0, bx = 112, bz = -248, by = 140.0 },
+	{ ax = 112, az = -248, ay = 140.0, bx = 164, bz = -268, by = 162.0 },
+} :: { TrailSeg }
+
+local function clamp01(t: number): number
+	if t <= 0 then
+		return 0
+	elseif t >= 1 then
+		return 1
+	end
+	return t
+end
+
+local function smoothstep(edge0: number, edge1: number, x: number): number
+	local t = clamp01((x - edge0) / (edge1 - edge0))
+	return t * t * (3 - 2 * t)
+end
+
+local function lerp(a: number, b: number, t: number): number
+	return a + (b - a) * t
+end
+
+local function noise2(x: number, z: number): number
+	local n1 = math.sin(x * 0.017 + z * 0.013) * math.cos(z * 0.019 - x * 0.011)
+	local n2 = 0.5 * math.sin(x * 0.041 - z * 0.037 + 1.2)
+	local n3 = 0.25 * math.cos(x * 0.089 + z * 0.073 - 0.7)
+	return (n1 + n2 + n3) / 1.75
+end
+
+local function ridge(x: number, z: number): number
+	local r = math.abs(math.sin(x * 0.011 + z * 0.008) + 0.45 * math.cos(x * 0.022 - z * 0.017)) / 1.45
+	return 1.0 - r
+end
+
+local function gauss(x: number, z: number, cx: number, cz: number, amp: number, radius: number): number
+	local dx = x - cx
+	local dz = z - cz
+	return amp * math.exp(-(dx * dx + dz * dz) / (radius * radius))
+end
+
+function TerrainMath.riverCenterZ(x: number): number
+	return -12.0 * math.sin(x * 0.014)
+end
+
+function TerrainMath.riverHalfWidth(x: number): number
+	local basinWiden = if x > 128 then math.min(20.0, (x - 128.0) * 0.65) else 0.0
+	return 20.0 + basinWiden
+end
+
+function TerrainMath.heightAt(x: number, z: number): number
+	-- 1. Base fjord valley + alpine backdrop
+	local n = noise2(x, z)
+	local rd = ridge(x, z)
+	local northClimb = math.max(0.0, (-z - 35.0) * 0.27)
+	local eastClimb = math.max(0.0, (x - 45.0) * 0.14)
+	local baseLand = 13.0 + northClimb + eastClimb + n * 7.5 + rd * 9.0 * smoothstep(-60, -240, z)
+
+	-- Iconic peaks and headland promontories
+	baseLand += gauss(x, z, 164, -268, 72.0, 95.0) -- Glacier Summit mass
+	baseLand += gauss(x, z, 265, -330, 128.0, 96.0) -- NE Glacier Crown peak
+	baseLand += gauss(x, z, 72, -352, 118.0, 88.0) -- N Alpine Spire
+	baseLand += gauss(x, z, -148, -295, 110.0, 86.0) -- NW Fjord Horn
+	baseLand += gauss(x, z, 275, 205, 86.0, 115.0) -- SE Pine Ridge
+	baseLand += gauss(x, z, -126, 168, 52.0, 62.0) -- Lighthouse Headland Bluff
+
+	-- Western Open Ocean Shelf transition (exempting Lighthouse Headland cliff around (-126, 168))
+	local headlandProtect = math.exp(-((x + 126) ^ 2 + (z - 168) ^ 2) / (58.0 * 58.0))
+	local oceanDropT = smoothstep(-62.0, -145.0, x) * (1.0 - headlandProtect * 0.92)
+	local seabed = -22.0 + n * 2.4
+	local h = lerp(baseLand, seabed, oceanDropT)
+
+	-- Ensure sandy coastal shelf gently slopes into cove waves
+	if x > -118 and x < -78 and z > 15 and z < 105 then
+		local coveT = smoothstep(105, 70, z) * smoothstep(-78, -96, x)
+		h = lerp(h, lerp(6.0, -4.5, smoothstep(-82, -116, x)), coveT * 0.65)
+	end
+
+	-- 2. Blend walkable trails cleanly so slopes remain gentle
+	local trailWeightTotal = 0.0
+	local trailHeightSum = 0.0
+	for _, seg in ipairs(TerrainMath.Trails) do
+		local abx = seg.bx - seg.ax
+		local abz = seg.bz - seg.az
+		local lenSq = abx * abx + abz * abz
+		if lenSq > 1 then
+			local proj = clamp01(((x - seg.ax) * abx + (z - seg.az) * abz) / lenSq)
+			local px = seg.ax + abx * proj
+			local pz = seg.az + abz * proj
+			local dist = math.sqrt((x - px) * (x - px) + (z - pz) * (z - pz))
+			if dist < 19.0 then
+				local w = 1.0 - smoothstep(7.0, 19.0, dist)
+				local targetH = lerp(seg.ay, seg.by, proj)
+				trailWeightTotal += w
+				trailHeightSum += targetH * w
+			end
+		end
+	end
+	if trailWeightTotal > 0.001 then
+		local trailBlend = clamp01(trailWeightTotal)
+		h = lerp(h, trailHeightSum / trailWeightTotal, trailBlend * 0.92)
+	end
+
+	-- 3. Landmark plateau flattening for clean structure & prop seating
+	for _, p in ipairs(TerrainMath.Plateaus) do
+		local dist = math.sqrt((x - p.x) * (x - p.x) + (z - p.z) * (z - p.z))
+		if dist < p.blendR then
+			local w = 1.0 - smoothstep(p.flatR, p.blendR, dist)
+			h = lerp(h, p.y, w)
+		end
+	end
+
+	-- 4. Carve Solstice River Gorge (x < 128) & Upper Emerald Waterfall Basin (x >= 122)
+	local rcZ = TerrainMath.riverCenterZ(x)
+	local rHW = TerrainMath.riverHalfWidth(x)
+	local dz = math.abs(z - rcZ)
+
+	-- Lower gorge from ocean up to waterfall rock wall (x in [-160, 127])
+	if x < 127.0 and dz < rHW + 9.0 then
+		local bankT = 1.0 - smoothstep(rHW - 2.0, rHW + 9.0, dz)
+		local riverEndFade = 1.0 - smoothstep(115.0, 126.0, x)
+		local gorgeBed = -8.0 + noise2(x * 1.4, z * 1.4) * 1.2
+		h = lerp(h, math.min(h, gorgeBed), bankT * riverEndFade)
+	end
+
+	-- Upper Emerald Waterfall Pool & Shelf around (158, -10)
+	local wfDist = math.sqrt((x - 158.0) ^ 2 + (z + 10.0) ^ 2)
+	if wfDist < 38.0 then
+		if wfDist < 26.0 then
+			local poolW = 1.0 - smoothstep(14.0, 26.0, wfDist)
+			h = lerp(h, 11.5, poolW)
+		end
+		-- Waterfall spillway lip on West side (x in [120, 134], z around -10)
+		if x >= 118.0 and x <= 136.0 and math.abs(z + 10.0) < 16.0 then
+			local spillT = 1.0 - smoothstep(7.0, 16.0, math.abs(z + 10.0))
+			local lipY = lerp(-6.0, 16.6, smoothstep(120.0, 132.0, x))
+			h = lerp(h, lipY, spillT)
+		end
+	end
+
+	-- 5. Frostpeak Steaming Hot Spring Basin cavity at (44, -222) inside (58, -226) plateau
+	local hsDist = math.sqrt((x - 44.0) ^ 2 + (z + 222.0) ^ 2)
+	if hsDist < 15.0 then
+		local poolW = 1.0 - smoothstep(7.0, 13.5, hsDist)
+		h = lerp(h, 113.2, poolW)
+	end
+
+	return h
+end
+
+function TerrainMath.waterSurfaceAt(x: number, z: number): number?
+	local groundY = TerrainMath.heightAt(x, z)
+	local hsDist = math.sqrt((x - 44.0) ^ 2 + (z + 222.0) ^ 2)
+	if hsDist < 12.5 and groundY < TerrainMath.HOTSPRING_WATER_Y then
+		return TerrainMath.HOTSPRING_WATER_Y
+	end
+	local wfDist = math.sqrt((x - 158.0) ^ 2 + (z + 10.0) ^ 2)
+	if wfDist < 25.0 and groundY < TerrainMath.WATERFALL_POOL_WATER_Y then
+		return TerrainMath.WATERFALL_POOL_WATER_Y
+	end
+	if groundY < TerrainMath.SEA_LEVEL then
+		return TerrainMath.SEA_LEVEL
+	end
+	return nil
+end
+
+function TerrainMath.surfaceMaterialAt(x: number, y: number, z: number): Enum.Material
+	if y >= 134.0 then
+		local n = noise2(x * 1.6, z * 1.6)
+		if y >= 158.0 and n > 0.25 then
+			return Enum.Material.Glacier
+		end
+		return Enum.Material.Snow
+	elseif y >= 72.0 then
+		local snowLine = 76.0 + noise2(x, z) * 10.0
+		if y >= snowLine then
+			return Enum.Material.Snow
+		end
+		return Enum.Material.Rock
+	end
+
+	-- Canyon walls near river
+	local rcZ = TerrainMath.riverCenterZ(x)
+	local rHW = TerrainMath.riverHalfWidth(x)
+	if math.abs(z - rcZ) < rHW + 12.0 and x > -68.0 and x < 175.0 and y > -2.0 and y < 28.0 then
+		return Enum.Material.Rock
+	end
+
+	-- Lighthouse headland cliff
+	local lhDist = math.sqrt((x + 126.0) ^ 2 + (z - 168.0) ^ 2)
+	if lhDist < 42.0 and y < 38.0 then
+		return Enum.Material.Basalt
+	end
+
+	-- Coastal sand near sea level & riverbanks
+	if y <= 5.2 and x < -25.0 then
+		return Enum.Material.Sand
+	elseif y < 1.5 then
+		return Enum.Material.Ground
+	end
+
+	-- Trail pebble/ground look near trails
+	local n = noise2(x * 1.8, z * 1.8)
+	if n > 0.22 then
+		return Enum.Material.Grass
+	elseif n < -0.28 then
+		return Enum.Material.Ground
+	end
+	return Enum.Material.LeafyGrass
+end
+
+function TerrainMath.biomeNameAt(x: number, y: number, z: number): string
+	if math.abs(x) < 26 and math.abs(z) < 62 and y > 24 then
+		return "Solstice River Bridge"
+	end
+	if math.sqrt((x + 126) ^ 2 + (z - 168) ^ 2) < 42 then
+		return "Headland Lighthouse"
+	end
+	if x < -78 and z > 10 and z < 110 then
+		return "Golden Cove Beach"
+	end
+	if math.sqrt((x - 154) ^ 2 + (z + 6) ^ 2) < 52 then
+		return "Emerald Waterfall Basin"
+	end
+	if math.sqrt((x - 82) ^ 2 + (z - 114) ^ 2) < 44 then
+		return "Whispering Pine Camp"
+	end
+	if math.sqrt((x + 38) ^ 2 + (z + 148) ^ 2) < 44 then
+		return "Timberline Switchbacks"
+	end
+	if math.sqrt((x - 58) ^ 2 + (z + 226) ^ 2) < 50 then
+		return "Frostpeak Hot Spring"
+	end
+	if math.sqrt((x - 164) ^ 2 + (z + 268) ^ 2) < 52 or y >= 145 then
+		return "Solstice Glacier Summit"
+	end
+	if x < -115 then
+		return "Sunset Open Ocean"
+	end
+	if y >= 78 then
+		return "Alpine Snowfields"
+	end
+	if math.abs(z - TerrainMath.riverCenterZ(x)) < TerrainMath.riverHalfWidth(x) + 6 and x < 128 then
+		return "Fjord River Gorge"
+	end
+	return "Solstice Pine Valley"
+end
+
+return TerrainMath
