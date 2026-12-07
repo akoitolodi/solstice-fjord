@@ -1,6 +1,7 @@
 --!strict
 -- TerrainBuilder.luau
--- Sculpts the 1024x1024 Coastal-to-Alpine Fjord via chunked Terrain:WriteVoxels + endless sunset ocean apron.
+-- Sculpts the 1024x1024 Coastal-to-Alpine Fjord via safe ReadVoxels-aligned chunked WriteVoxels
+-- plus a 360-degree 512-stud-tiled Endless Horizon Ocean extending to +-2048 (no >2048 FillBlock crash).
 
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,22 +18,22 @@ local VOXEL = 4
 local function configurePalette(terrain: Terrain)
 	pcall(function()
 		terrain.Decoration = true
-		terrain.GrassLength = 0.72
-		terrain.WaterColor = Color3.fromRGB(20, 96, 118)
-		terrain.WaterReflectance = 0.92
-		terrain.WaterTransparency = 0.24
-		terrain.WaterWaveSize = 0.26
-		terrain.WaterWaveSpeed = 12
+		terrain.GrassLength = 0.78
+		terrain.WaterColor = Color3.fromRGB(16, 96, 120)
+		terrain.WaterReflectance = 1.0
+		terrain.WaterTransparency = 0.22
+		terrain.WaterWaveSize = 0.30
+		terrain.WaterWaveSpeed = 11
 
-		terrain:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(64, 112, 62))
-		terrain:SetMaterialColor(Enum.Material.LeafyGrass, Color3.fromRGB(54, 96, 52))
-		terrain:SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(112, 92, 68))
-		terrain:SetMaterialColor(Enum.Material.Sand, Color3.fromRGB(218, 198, 162))
+		terrain:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(64, 118, 58))
+		terrain:SetMaterialColor(Enum.Material.LeafyGrass, Color3.fromRGB(52, 98, 50))
+		terrain:SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(112, 90, 66))
+		terrain:SetMaterialColor(Enum.Material.Sand, Color3.fromRGB(222, 198, 160))
 		terrain:SetMaterialColor(Enum.Material.Rock, Color3.fromRGB(108, 112, 118))
 		terrain:SetMaterialColor(Enum.Material.Slate, Color3.fromRGB(82, 88, 98))
-		terrain:SetMaterialColor(Enum.Material.Basalt, Color3.fromRGB(56, 60, 68))
+		terrain:SetMaterialColor(Enum.Material.Basalt, Color3.fromRGB(54, 58, 66))
 		terrain:SetMaterialColor(Enum.Material.Snow, Color3.fromRGB(242, 248, 255))
-		terrain:SetMaterialColor(Enum.Material.Glacier, Color3.fromRGB(196, 232, 248))
+		terrain:SetMaterialColor(Enum.Material.Glacier, Color3.fromRGB(194, 232, 248))
 	end)
 end
 
@@ -40,21 +41,14 @@ local function buildChunk(terrain: Terrain, x0: number, z0: number)
 	local nx = CHUNK_SIZE / VOXEL -- 16
 	local nz = CHUNK_SIZE / VOXEL -- 16
 
-	local hGrid = table.create(nx)
-	local wGrid = table.create(nx)
 	local minH = math.huge
 	local maxSurf = -math.huge
-
 	for ix = 1, nx do
-		local hCol = table.create(nz)
-		local wCol = table.create(nz)
 		local wx = x0 + (ix - 0.5) * VOXEL
 		for iz = 1, nz do
 			local wz = z0 + (iz - 0.5) * VOXEL
 			local h = TerrainMath.heightAt(wx, wz)
 			local wy = TerrainMath.waterSurfaceAt(wx, wz)
-			hCol[iz] = h
-			wCol[iz] = wy
 			if h < minH then
 				minH = h
 			end
@@ -66,8 +60,6 @@ local function buildChunk(terrain: Terrain, x0: number, z0: number)
 				maxSurf = top
 			end
 		end
-		hGrid[ix] = hCol
-		wGrid[ix] = wCol
 	end
 
 	local y0 = math.floor((minH - 12) / VOXEL) * VOXEL
@@ -75,77 +67,74 @@ local function buildChunk(terrain: Terrain, x0: number, z0: number)
 	if y1 <= y0 then
 		y1 = y0 + VOXEL * 2
 	end
-	local ny = math.round((y1 - y0) / VOXEL)
 
-	local mats = table.create(nx)
-	local occs = table.create(nx)
+	local rawRegion = Region3.new(Vector3.new(x0, y0, z0), Vector3.new(x0 + CHUNK_SIZE, y1, z0 + CHUNK_SIZE))
+	local region = rawRegion:ExpandToGrid(VOXEL)
+	local mats, occs = terrain:ReadVoxels(region, VOXEL)
+	local size = mats.Size
+	local origin = region.CFrame.Position - region.Size * 0.5
 
-	for ix = 1, nx do
-		local mX = table.create(ny)
-		local oX = table.create(ny)
-		local wx = x0 + (ix - 0.5) * VOXEL
-		for iy = 1, ny do
-			local mY = table.create(nz, Enum.Material.Air)
-			local oY = table.create(nz, 0)
-			local cellBottom = y0 + (iy - 1) * VOXEL
-			local cellTop = cellBottom + VOXEL
-			for iz = 1, nz do
-				local wz = z0 + (iz - 0.5) * VOXEL
-				local surfY = hGrid[ix][iz]
-				local waterY = wGrid[ix][iz]
+	for ix = 1, size.X do
+		local wx = origin.X + (ix - 0.5) * VOXEL
+		mats[ix] = mats[ix] or {}
+		occs[ix] = occs[ix] or {}
+		for iz = 1, size.Z do
+			local wz = origin.Z + (iz - 0.5) * VOXEL
+			local surfY = TerrainMath.heightAt(wx, wz)
+			local waterY = TerrainMath.waterSurfaceAt(wx, wz)
+			local surfMat = TerrainMath.surfaceMaterialAt(wx, surfY, wz)
+
+			for iy = 1, size.Y do
+				local cellBottom = origin.Y + (iy - 1) * VOXEL
+				local cellTop = cellBottom + VOXEL
+				mats[ix][iy] = mats[ix][iy] or {}
+				occs[ix][iy] = occs[ix][iy] or {}
 
 				local solidOcc = math.clamp((surfY - cellBottom) / VOXEL, 0, 1)
 				local waterOcc = if waterY ~= nil then math.clamp((waterY - cellBottom) / VOXEL, 0, 1) else 0
 
 				if solidOcc >= 0.999 then
-					oY[iz] = 1
-					if cellTop < surfY - 8 then
-						mY[iz] = Enum.Material.Rock
-					else
-						mY[iz] = TerrainMath.surfaceMaterialAt(wx, surfY, wz)
-					end
+					occs[ix][iy][iz] = 1
+					mats[ix][iy][iz] = if cellTop < surfY - 8 then Enum.Material.Rock else surfMat
 				elseif solidOcc > 0.001 then
 					if waterY ~= nil and surfY < waterY - 0.6 and waterOcc > solidOcc and solidOcc < 0.5 then
-						oY[iz] = waterOcc
-						mY[iz] = Enum.Material.Water
+						occs[ix][iy][iz] = waterOcc
+						mats[ix][iy][iz] = Enum.Material.Water
 					else
-						oY[iz] = solidOcc
-						mY[iz] = TerrainMath.surfaceMaterialAt(wx, surfY, wz)
+						occs[ix][iy][iz] = solidOcc
+						mats[ix][iy][iz] = surfMat
 					end
 				elseif waterOcc > 0.001 then
-					oY[iz] = waterOcc
-					mY[iz] = Enum.Material.Water
+					occs[ix][iy][iz] = waterOcc
+					mats[ix][iy][iz] = Enum.Material.Water
+				else
+					occs[ix][iy][iz] = 0
+					mats[ix][iy][iz] = Enum.Material.Air
 				end
 			end
-			mX[iy] = mY
-			oX[iy] = oY
 		end
-		mats[ix] = mX
-		occs[ix] = oX
 	end
 
-	local region = Region3.new(
-		Vector3.new(x0, y0, z0),
-		Vector3.new(x0 + CHUNK_SIZE, y1, z0 + CHUNK_SIZE)
-	)
 	terrain:WriteVoxels(region, VOXEL, mats, occs)
 end
 
 local function buildEndlessHorizonOcean(terrain: Terrain)
-	-- Extend seamless sunset water apron outward to +-1536 around West, South-West, and North-West horizons
-	local strips = {
-		-- Far Western horizon ocean
-		{ cx = -1024, cz = 0, sx = 1024, sz = 3072 },
-		-- Southern sunset bay extension
-		{ cx = 0, cz = 1024, sx = 1024, sz = 1024 },
-		-- South-Eastern bay wing
-		{ cx = 1024, cz = 1024, sx = 1024, sz = 1024 },
-		-- Northern sunset horizon wing
-		{ cx = 0, cz = -1024, sx = 1024, sz = 1024 },
-	}
-	for _, s in ipairs(strips) do
-		terrain:FillBlock(CFrame.new(s.cx, -10, s.cz), Vector3.new(s.sx, 20, s.sz), Enum.Material.Water)
-		terrain:FillBlock(CFrame.new(s.cx, -24, s.cz), Vector3.new(s.sx, 8, s.sz), Enum.Material.Sand)
+	-- Safe 512x512 tiled ocean covering 360 degrees outside [-512, 512] out to [-2048, 2048].
+	-- Strictly keeps every FillBlock axis <= 512 studs (well under Roblox's 2048 FillBlock cap).
+	local coords = { -1792, -1280, -768, -256, 256, 768, 1280, 1792 }
+	local tileCount = 0
+	for _, cx in ipairs(coords) do
+		for _, cz in ipairs(coords) do
+			local insideCore = (math.abs(cx) < 512 and math.abs(cz) < 512)
+			if not insideCore then
+				terrain:FillBlock(CFrame.new(cx, -12, cz), Vector3.new(512, 24, 512), Enum.Material.Water)
+				terrain:FillBlock(CFrame.new(cx, -28, cz), Vector3.new(512, 8, 512), Enum.Material.Sand)
+				tileCount += 1
+				if tileCount % 8 == 0 then
+					task.wait()
+				end
+			end
+		end
 	end
 end
 
@@ -164,7 +153,7 @@ function TerrainBuilder.Build()
 		for z0 = -WORLD_HALF, WORLD_HALF - CHUNK_SIZE, CHUNK_SIZE do
 			buildChunk(terrain, x0, z0)
 			count += 1
-			if count % 8 == 0 then
+			if count % 4 == 0 then
 				task.wait()
 			end
 		end

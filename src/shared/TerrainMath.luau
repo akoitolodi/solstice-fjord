@@ -1,6 +1,7 @@
 --!strict
 -- TerrainMath.luau
--- Deterministic coastal-to-alpine fjord heightfield, trail network, river canyon, and biome classification.
+-- Deterministic 5-octave multifractal coastal-to-alpine fjord heightfield, trail network,
+-- river canyon, outer enclosing alpine rim, and biome classification.
 -- Kept in 1:1 sync with tools/build_rbxlx.py and validated by tools/validate_project.py.
 
 local TerrainMath = {}
@@ -82,16 +83,20 @@ local function lerp(a: number, b: number, t: number): number
 	return a + (b - a) * t
 end
 
-local function noise2(x: number, z: number): number
-	local n1 = math.sin(x * 0.017 + z * 0.013) * math.cos(z * 0.019 - x * 0.011)
-	local n2 = 0.5 * math.sin(x * 0.041 - z * 0.037 + 1.2)
-	local n3 = 0.25 * math.cos(x * 0.089 + z * 0.073 - 0.7)
-	return (n1 + n2 + n3) / 1.75
+local function fbm2(x: number, z: number): number
+	local s1 = math.sin(x * 0.013 + z * 0.011) * math.cos(z * 0.015 - x * 0.009)
+	local s2 = 0.50 * math.sin(x * 0.031 - z * 0.027 + 1.1)
+	local s3 = 0.25 * math.cos(x * 0.067 + z * 0.059 - 0.8)
+	local s4 = 0.125 * math.sin(x * 0.129 - z * 0.113 + 2.3)
+	local s5 = 0.0625 * math.cos(x * 0.241 + z * 0.217 - 1.5)
+	return (s1 + s2 + s3 + s4 + s5) / 1.9375
 end
 
-local function ridge(x: number, z: number): number
-	local r = math.abs(math.sin(x * 0.011 + z * 0.008) + 0.45 * math.cos(x * 0.022 - z * 0.017)) / 1.45
-	return 1.0 - r
+local function ridged2(x: number, z: number): number
+	local a1 = 1.0 - math.abs(math.sin(x * 0.009 + z * 0.007))
+	local a2 = 0.50 * (1.0 - math.abs(math.cos(x * 0.019 - z * 0.017 + 0.6)))
+	local a3 = 0.25 * (1.0 - math.abs(math.sin(x * 0.043 + z * 0.038 - 1.1)))
+	return (a1 * a1 + a2 * a2 + a3 * a3) / 1.3125
 end
 
 local function gauss(x: number, z: number, cx: number, cz: number, amp: number, radius: number): number
@@ -110,34 +115,51 @@ function TerrainMath.riverHalfWidth(x: number): number
 end
 
 function TerrainMath.heightAt(x: number, z: number): number
-	-- 1. Base fjord valley + alpine backdrop
-	local n = noise2(x, z)
-	local rd = ridge(x, z)
+	-- 1. Multi-octave fjord valley + sharp ridged alpine peaks
+	local n = fbm2(x, z)
+	local rd = ridged2(x, z)
 	local northClimb = math.max(0.0, (-z - 35.0) * 0.27)
 	local eastClimb = math.max(0.0, (x - 45.0) * 0.14)
-	local baseLand = 13.0 + northClimb + eastClimb + n * 7.5 + rd * 9.0 * smoothstep(-60, -240, z)
+	local alpineMask = smoothstep(-50.0, -220.0, z)
+	local baseLand = 13.0 + northClimb + eastClimb + n * 10.5 + rd * 18.0 * alpineMask
 
-	-- Iconic peaks and headland promontories
-	baseLand += gauss(x, z, 164, -268, 72.0, 95.0) -- Glacier Summit mass
-	baseLand += gauss(x, z, 265, -330, 128.0, 96.0) -- NE Glacier Crown peak
+	-- Signature peaks and coastal headlands
+	baseLand += gauss(x, z, 164, -268, 72.0, 95.0) -- Glacier Summit
+	baseLand += gauss(x, z, 265, -330, 128.0, 96.0) -- NE Glacier Crown
 	baseLand += gauss(x, z, 72, -352, 118.0, 88.0) -- N Alpine Spire
 	baseLand += gauss(x, z, -148, -295, 110.0, 86.0) -- NW Fjord Horn
 	baseLand += gauss(x, z, 275, 205, 86.0, 115.0) -- SE Pine Ridge
 	baseLand += gauss(x, z, -126, 168, 52.0, 62.0) -- Lighthouse Headland Bluff
 
-	-- Western Open Ocean Shelf transition (exempting Lighthouse Headland cliff around (-126, 168))
+	-- Natural outer fjord mountain walls framing N, E, and SE horizons (preventing awkward world cutoff)
+	local rimNorth = smoothstep(-320.0, -490.0, z) * smoothstep(-190.0, 40.0, x) * (75.0 + 46.0 * rd)
+	local rimEast = smoothstep(295.0, 485.0, x) * (68.0 + 42.0 * rd)
+	local rimSE = smoothstep(260.0, 475.0, z) * smoothstep(25.0, 185.0, x) * (58.0 + 28.0 * math.abs(n))
+	baseLand += rimNorth + rimEast + rimSE
+
+	-- Western Open Sunset Ocean Shelf transition (keeps Lighthouse Headland bluff intact)
 	local headlandProtect = math.exp(-((x + 126) ^ 2 + (z - 168) ^ 2) / (58.0 * 58.0))
 	local oceanDropT = smoothstep(-62.0, -145.0, x) * (1.0 - headlandProtect * 0.92)
-	local seabed = -22.0 + n * 2.4
+	local seabed = -22.0 + n * 2.8
 	local h = lerp(baseLand, seabed, oceanDropT)
 
-	-- Ensure sandy coastal shelf gently slopes into cove waves
+	-- Gentle sandy beach slope around Golden Cove
 	if x > -118 and x < -78 and z > 15 and z < 105 then
 		local coveT = smoothstep(105, 70, z) * smoothstep(-78, -96, x)
 		h = lerp(h, lerp(6.0, -4.5, smoothstep(-82, -116, x)), coveT * 0.65)
 	end
 
-	-- 2. Blend walkable trails cleanly so slopes remain gentle
+	-- Edge taper into seamless outer ocean on open Western/Southwestern ocean perimeter
+	local westOceanFade = smoothstep(-380.0, -504.0, x)
+	if westOceanFade > 0.001 then
+		h = lerp(h, -18.0, westOceanFade)
+	end
+	local southWestOceanFade = smoothstep(380.0, 504.0, z) * smoothstep(40.0, -120.0, x)
+	if southWestOceanFade > 0.001 then
+		h = lerp(h, -18.0, southWestOceanFade)
+	end
+
+	-- 2. Blend walkable trails cleanly so slopes remain comfortable
 	local trailWeightTotal = 0.0
 	local trailHeightSum = 0.0
 	for _, seg in ipairs(TerrainMath.Trails) do
@@ -171,16 +193,15 @@ function TerrainMath.heightAt(x: number, z: number): number
 		end
 	end
 
-	-- 4. Carve Solstice River Gorge (x < 128) & Upper Emerald Waterfall Basin (x >= 122)
+	-- 4. Carve Solstice River Gorge (x < 127) & Upper Emerald Waterfall Basin (x >= 120)
 	local rcZ = TerrainMath.riverCenterZ(x)
 	local rHW = TerrainMath.riverHalfWidth(x)
 	local dz = math.abs(z - rcZ)
 
-	-- Lower gorge from ocean up to waterfall rock wall (x in [-160, 127])
 	if x < 127.0 and dz < rHW + 9.0 then
 		local bankT = 1.0 - smoothstep(rHW - 2.0, rHW + 9.0, dz)
 		local riverEndFade = 1.0 - smoothstep(115.0, 126.0, x)
-		local gorgeBed = -8.0 + noise2(x * 1.4, z * 1.4) * 1.2
+		local gorgeBed = -8.0 + fbm2(x * 1.4, z * 1.4) * 1.4
 		h = lerp(h, math.min(h, gorgeBed), bankT * riverEndFade)
 	end
 
@@ -191,7 +212,6 @@ function TerrainMath.heightAt(x: number, z: number): number
 			local poolW = 1.0 - smoothstep(14.0, 26.0, wfDist)
 			h = lerp(h, 11.5, poolW)
 		end
-		-- Waterfall spillway lip on West side (x in [120, 134], z around -10)
 		if x >= 118.0 and x <= 136.0 and math.abs(z + 10.0) < 16.0 then
 			local spillT = 1.0 - smoothstep(7.0, 16.0, math.abs(z + 10.0))
 			local lipY = lerp(-6.0, 16.6, smoothstep(120.0, 132.0, x))
@@ -199,7 +219,7 @@ function TerrainMath.heightAt(x: number, z: number): number
 		end
 	end
 
-	-- 5. Frostpeak Steaming Hot Spring Basin cavity at (44, -222) inside (58, -226) plateau
+	-- 5. Frostpeak Steaming Hot Spring Basin cavity at (44, -222)
 	local hsDist = math.sqrt((x - 44.0) ^ 2 + (z + 222.0) ^ 2)
 	if hsDist < 15.0 then
 		local poolW = 1.0 - smoothstep(7.0, 13.5, hsDist)
@@ -227,44 +247,40 @@ end
 
 function TerrainMath.surfaceMaterialAt(x: number, y: number, z: number): Enum.Material
 	if y >= 134.0 then
-		local n = noise2(x * 1.6, z * 1.6)
-		if y >= 158.0 and n > 0.25 then
+		local n = fbm2(x * 1.6, z * 1.6)
+		if y >= 156.0 and n > 0.22 then
 			return Enum.Material.Glacier
 		end
 		return Enum.Material.Snow
 	elseif y >= 72.0 then
-		local snowLine = 76.0 + noise2(x, z) * 10.0
+		local snowLine = 76.0 + fbm2(x, z) * 10.0
 		if y >= snowLine then
 			return Enum.Material.Snow
 		end
 		return Enum.Material.Rock
 	end
 
-	-- Canyon walls near river
 	local rcZ = TerrainMath.riverCenterZ(x)
 	local rHW = TerrainMath.riverHalfWidth(x)
 	if math.abs(z - rcZ) < rHW + 12.0 and x > -68.0 and x < 175.0 and y > -2.0 and y < 28.0 then
 		return Enum.Material.Rock
 	end
 
-	-- Lighthouse headland cliff
 	local lhDist = math.sqrt((x + 126.0) ^ 2 + (z - 168.0) ^ 2)
 	if lhDist < 42.0 and y < 38.0 then
 		return Enum.Material.Basalt
 	end
 
-	-- Coastal sand near sea level & riverbanks
 	if y <= 5.2 and x < -25.0 then
 		return Enum.Material.Sand
 	elseif y < 1.5 then
 		return Enum.Material.Ground
 	end
 
-	-- Trail pebble/ground look near trails
-	local n = noise2(x * 1.8, z * 1.8)
-	if n > 0.22 then
+	local n = fbm2(x * 1.8, z * 1.8)
+	if n > 0.18 then
 		return Enum.Material.Grass
-	elseif n < -0.28 then
+	elseif n < -0.26 then
 		return Enum.Material.Ground
 	end
 	return Enum.Material.LeafyGrass

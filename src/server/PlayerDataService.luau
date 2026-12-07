@@ -189,6 +189,9 @@ function PlayerDataService.UpdatePreferences(player: Player, delta: any)
 	if type(delta.atmosphere) == "string" and GameConfig.AtmospherePresets[delta.atmosphere] then
 		prof.preferences.atmosphere = delta.atmosphere
 	end
+	if type(delta.season) == "string" and GameConfig.Seasons[delta.season] then
+		prof.preferences.season = delta.season
+	end
 	if type(delta.weather) == "string" and GameConfig.WeatherLabels[delta.weather] then
 		prof.preferences.weather = delta.weather
 	end

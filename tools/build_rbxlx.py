@@ -2,7 +2,8 @@
 """
 build_rbxlx.py
 Generates a ready-to-open SolsticeFjord.rbxlx Roblox Studio Place file from src/ Luau scripts
-and pre-baked coastal-to-alpine landmarks aligned deterministically to TerrainMath.heightAt(x, z).
+with 5-octave multifractal terrain parity, proper upright Cylinder parts (X-axis rotated +90 deg),
+multi-bough Evergreen & seasonal Deciduous foliage, faceted rock crags, and upgraded architecture.
 """
 
 from __future__ import annotations
@@ -18,7 +19,6 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 SRC_DIR = ROOT_DIR / "src"
 OUT_PATH = ROOT_DIR / "SolsticeFjord.rbxlx"
 
-# Verified Roblox Enum integer tokens (same safe material set as verified Open Cloud builds)
 MATERIALS: Dict[str, int] = {
     "Plastic": 256,
     "SmoothPlastic": 272,
@@ -128,16 +128,20 @@ def _lerp(a: float, b: float, t: float) -> float:
     return a + (b - a) * t
 
 
-def _noise2(x: float, z: float) -> float:
-    n1 = math.sin(x * 0.017 + z * 0.013) * math.cos(z * 0.019 - x * 0.011)
-    n2 = 0.5 * math.sin(x * 0.041 - z * 0.037 + 1.2)
-    n3 = 0.25 * math.cos(x * 0.089 + z * 0.073 - 0.7)
-    return (n1 + n2 + n3) / 1.75
+def _fbm2(x: float, z: float) -> float:
+    s1 = math.sin(x * 0.013 + z * 0.011) * math.cos(z * 0.015 - x * 0.009)
+    s2 = 0.50 * math.sin(x * 0.031 - z * 0.027 + 1.1)
+    s3 = 0.25 * math.cos(x * 0.067 + z * 0.059 - 0.8)
+    s4 = 0.125 * math.sin(x * 0.129 - z * 0.113 + 2.3)
+    s5 = 0.0625 * math.cos(x * 0.241 + z * 0.217 - 1.5)
+    return (s1 + s2 + s3 + s4 + s5) / 1.9375
 
 
-def _ridge(x: float, z: float) -> float:
-    r = abs(math.sin(x * 0.011 + z * 0.008) + 0.45 * math.cos(x * 0.022 - z * 0.017)) / 1.45
-    return 1.0 - r
+def _ridged2(x: float, z: float) -> float:
+    a1 = 1.0 - abs(math.sin(x * 0.009 + z * 0.007))
+    a2 = 0.50 * (1.0 - abs(math.cos(x * 0.019 - z * 0.017 + 0.6)))
+    a3 = 0.25 * (1.0 - abs(math.sin(x * 0.043 + z * 0.038 - 1.1)))
+    return (a1 * a1 + a2 * a2 + a3 * a3) / 1.3125
 
 
 def _gauss(x: float, z: float, cx: float, cz: float, amp: float, radius: float) -> float:
@@ -156,11 +160,12 @@ def river_half_width(x: float) -> float:
 
 
 def terrain_height_at(x: float, z: float) -> float:
-    n = _noise2(x, z)
-    rd = _ridge(x, z)
+    n = _fbm2(x, z)
+    rd = _ridged2(x, z)
     north_climb = max(0.0, (-z - 35.0) * 0.27)
     east_climb = max(0.0, (x - 45.0) * 0.14)
-    base_land = 13.0 + north_climb + east_climb + n * 7.5 + rd * 9.0 * _smoothstep(-60.0, -240.0, z)
+    alpine_mask = _smoothstep(-50.0, -220.0, z)
+    base_land = 13.0 + north_climb + east_climb + n * 10.5 + rd * 18.0 * alpine_mask
 
     base_land += _gauss(x, z, 164.0, -268.0, 72.0, 95.0)
     base_land += _gauss(x, z, 265.0, -330.0, 128.0, 96.0)
@@ -169,14 +174,26 @@ def terrain_height_at(x: float, z: float) -> float:
     base_land += _gauss(x, z, 275.0, 205.0, 86.0, 115.0)
     base_land += _gauss(x, z, -126.0, 168.0, 52.0, 62.0)
 
+    rim_north = _smoothstep(-320.0, -490.0, z) * _smoothstep(-190.0, 40.0, x) * (75.0 + 46.0 * rd)
+    rim_east = _smoothstep(295.0, 485.0, x) * (68.0 + 42.0 * rd)
+    rim_se = _smoothstep(260.0, 475.0, z) * _smoothstep(25.0, 185.0, x) * (58.0 + 28.0 * abs(n))
+    base_land += rim_north + rim_east + rim_se
+
     headland_protect = math.exp(-((x + 126.0) ** 2 + (z - 168.0) ** 2) / (58.0 * 58.0))
     ocean_drop_t = _smoothstep(-62.0, -145.0, x) * (1.0 - headland_protect * 0.92)
-    seabed = -22.0 + n * 2.4
+    seabed = -22.0 + n * 2.8
     h = _lerp(base_land, seabed, ocean_drop_t)
 
     if -118.0 < x < -78.0 and 15.0 < z < 105.0:
         cove_t = _smoothstep(105.0, 70.0, z) * _smoothstep(-78.0, -96.0, x)
         h = _lerp(h, _lerp(6.0, -4.5, _smoothstep(-82.0, -116.0, x)), cove_t * 0.65)
+
+    west_fade = _smoothstep(-380.0, -504.0, x)
+    if west_fade > 0.001:
+        h = _lerp(h, -18.0, west_fade)
+    sw_fade = _smoothstep(380.0, 504.0, z) * _smoothstep(40.0, -120.0, x)
+    if sw_fade > 0.001:
+        h = _lerp(h, -18.0, sw_fade)
 
     trail_w_total = 0.0
     trail_h_sum = 0.0
@@ -208,7 +225,7 @@ def terrain_height_at(x: float, z: float) -> float:
     if x < 127.0 and dz < r_hw + 9.0:
         bank_t = 1.0 - _smoothstep(r_hw - 2.0, r_hw + 9.0, dz)
         end_fade = 1.0 - _smoothstep(115.0, 126.0, x)
-        gorge_bed = -8.0 + _noise2(x * 1.4, z * 1.4) * 1.2
+        gorge_bed = -8.0 + _fbm2(x * 1.4, z * 1.4) * 1.4
         h = _lerp(h, min(h, gorge_bed), bank_t * end_fade)
 
     wf_dist = math.sqrt((x - 158.0) ** 2 + (z + 10.0) ** 2)
@@ -351,6 +368,36 @@ def make_part(
     return item, ref
 
 
+def make_vertical_cylinder(
+    parent: ET.Element,
+    name: str,
+    diameter: float,
+    height: float,
+    x: float,
+    y: float,
+    z: float,
+    color: Tuple[int, int, int],
+    material: str = "Wood",
+    ry: float = 0.0,
+    can_collide: bool = True,
+    transparency: float = 0.0,
+    cast_shadow: bool = True,
+) -> Tuple[ET.Element, str]:
+    """In Roblox, Cylinder parts extend along local X. Always place height along X and rotate rz = pi/2."""
+    return make_part(
+        parent,
+        name,
+        (height, diameter, diameter),
+        cframe_from_euler(x, y, z, 0.0, ry, math.pi / 2.0),
+        color,
+        material,
+        can_collide=can_collide,
+        transparency=transparency,
+        cast_shadow=cast_shadow,
+        shape="Cylinder",
+    )
+
+
 def make_model(parent: ET.Element, name: str) -> ET.Element:
     stats["models"] += 1
     item, _ = make_item(parent, "Model", name)
@@ -379,17 +426,24 @@ def add_spot_light(parent: ET.Element, name: str, color: Tuple[int, int, int], b
 
 def build_lantern_post(parent: ET.Element, name: str, x: float, y: float, z: float, height: float = 6.5):
     m = make_model(parent, name)
-    make_part(m, "PostBase", (0.75, 1.0, 0.75), cframe_from_euler(x, y + 0.5, z), (76, 80, 88), "Granite")
-    make_part(m, "PostShaft", (0.42, height, 0.42), cframe_from_euler(x, y + height * 0.5, z), (52, 56, 62), "Metal")
-    make_part(m, "CapRoof", (1.2, 0.35, 1.2), cframe_from_euler(x, y + height + 0.55, z), (48, 52, 58), "Metal")
-    bulb, _ = make_part(m, "Bulb", (0.7, 0.75, 0.7), cframe_from_euler(x, y + height + 0.1, z), (255, 206, 134), "Neon", can_collide=False, cast_shadow=False)
+    make_part(m, "PostBase", (0.85, 1.0, 0.85), cframe_from_euler(x, y + 0.3, z), (76, 80, 88), "Granite")
+    make_vertical_cylinder(m, "PostShaft", 0.38, height, x, y + height * 0.5, z, (52, 56, 62), "Metal")
+    make_part(m, "CapRoof", (1.25, 0.32, 1.25), cframe_from_euler(x, y + height + 0.52, z), (48, 52, 58), "Metal")
+    bulb, _ = make_part(
+        m,
+        "Bulb",
+        (0.68, 0.72, 0.68),
+        cframe_from_euler(x, y + height + 0.08, z),
+        (255, 206, 134),
+        "Neon",
+        can_collide=False,
+        cast_shadow=False,
+    )
     add_point_light(bulb, "LanternGlow", (255, 198, 122), 2.2, 26.0)
 
 
 def build_bench(parent: ET.Element, name: str, x: float, y: float, z: float, yaw: float = 0.0):
     m = make_model(parent, name)
-    cf_center = cframe_from_euler(x, y, z, 0, yaw, 0)
-    # Use clean trig offset in XZ around yaw
     cy, sy = math.cos(yaw), math.sin(yaw)
 
     def off(lx: float, ly: float, lz: float) -> Tuple[float, ...]:
@@ -403,16 +457,35 @@ def build_bench(parent: ET.Element, name: str, x: float, y: float, z: float, yaw
     make_part(m, "LegR", (0.4, 1.15, 1.4), off(2.0, 0.58, 0), (54, 58, 64), "Metal")
 
 
+def build_faceted_boulder(parent: ET.Element, name: str, x: float, y: float, z: float, scale: float, color: Tuple[int, int, int], mat: str, rng: random.Random):
+    bm = make_model(parent, name)
+    make_part(
+        bm,
+        "CragCore",
+        (scale * 1.4, scale * 0.9, scale * 1.2),
+        cframe_from_euler(x, y + scale * 0.15, z, rng.uniform(-0.25, 0.25), rng.uniform(0, 6.28), rng.uniform(-0.25, 0.25)),
+        color,
+        mat,
+        shape="Block",
+    )
+    make_part(
+        bm,
+        "CragSlope",
+        (scale * 1.1, scale * 0.95, scale * 1.0),
+        cframe_from_euler(x + scale * 0.3, y + scale * 0.35, z - scale * 0.2, rng.uniform(-0.2, 0.2), rng.uniform(0, 6.28), rng.uniform(-0.2, 0.2)),
+        color,
+        mat,
+        shape="Wedge",
+    )
+
+
 def build_cable_span(parent: ET.Element, prefix: str, p0: Tuple[float, float, float], p1: Tuple[float, float, float], sag: float, segments: int, diameter: float):
     x0, y0, z0 = p0
     x1, y1, z1 = p1
     pts = []
     for i in range(segments + 1):
         t = i / segments
-        px = _lerp(x0, x1, t)
-        pz = _lerp(z0, z1, t)
-        py = _lerp(y0, y1, t) - sag * 4.0 * t * (1.0 - t)
-        pts.append((px, py, pz))
+        pts.append((_lerp(x0, x1, t), _lerp(y0, y1, t) - sag * 4.0 * t * (1.0 - t), _lerp(z0, z1, t)))
     for i in range(segments):
         a = pts[i]
         b = pts[i + 1]
@@ -432,12 +505,10 @@ def build_cable_span(parent: ET.Element, prefix: str, p0: Tuple[float, float, fl
 def build_solstice_bridge(world_root: ET.Element):
     bm = make_model(world_root, "SolsticeRiverBridge")
 
-    # 1. South & North Stone Bridgehead Terraces (terrain Y = 32.0; deck sits at Y = 34.0)
     make_part(bm, "SouthVistaTerrace", (28.0, 3.0, 16.0), cframe_from_euler(0, 32.5, 61.5), (126, 128, 132), "Granite")
     make_part(bm, "SouthStairStep1", (16.0, 1.4, 3.0), cframe_from_euler(0, 32.6, 70.5), (122, 124, 128), "Cobblestone")
     make_part(bm, "SouthStairStep2", (16.0, 1.0, 3.0), cframe_from_euler(0, 32.1, 73.0), (122, 124, 128), "Cobblestone")
 
-    # Primary SpawnLocation facing West-Northwest across bridge & sunset bay!
     make_part(
         bm,
         "FjordSpawn",
@@ -455,54 +526,49 @@ def build_solstice_bridge(world_root: ET.Element):
     make_part(bm, "NorthStairStep1", (14.0, 1.4, 3.0), cframe_from_euler(0, 32.6, -68.5), (122, 124, 128), "Cobblestone")
     make_part(bm, "NorthStairStep2", (14.0, 1.0, 3.0), cframe_from_euler(0, 32.1, -71.0), (122, 124, 128), "Cobblestone")
 
-    # 2. Main Timber & Granite Suspension Deck spanning Z in [-54, 54] at Y = 33.6 (top at 34.0)
     make_part(bm, "DeckSteelBeamL", (1.2, 2.2, 110.0), cframe_from_euler(-6.6, 32.8, 0), (62, 68, 76), "Metal")
     make_part(bm, "DeckSteelBeamR", (1.2, 2.2, 110.0), cframe_from_euler(6.6, 32.8, 0), (62, 68, 76), "Metal")
     make_part(bm, "BridgePlankDeck", (13.4, 0.9, 108.0), cframe_from_euler(0, 33.55, 0), (144, 98, 62), "WoodPlanks")
     make_part(bm, "CurbL", (0.7, 0.7, 108.0), cframe_from_euler(-6.35, 34.35, 0), (112, 74, 46), "Wood")
     make_part(bm, "CurbR", (0.7, 0.7, 108.0), cframe_from_euler(6.35, 34.35, 0), (112, 74, 46), "Wood")
 
-    # Railings leaving West & East mid-span balconies open at Z in [-5, 5]
     for side_x, tag in [(-6.4, "W"), (6.4, "E")]:
         make_part(bm, f"RailTop_{tag}1", (0.35, 0.3, 49.0), cframe_from_euler(side_x, 37.2, -29.5), (108, 70, 44), "Wood")
         make_part(bm, f"RailTop_{tag}2", (0.35, 0.3, 49.0), cframe_from_euler(side_x, 37.2, 29.5), (108, 70, 44), "Wood")
         make_part(bm, f"RailMid_{tag}1", (0.25, 0.2, 49.0), cframe_from_euler(side_x, 35.8, -29.5), (108, 70, 44), "Wood")
         make_part(bm, f"RailMid_{tag}2", (0.25, 0.2, 49.0), cframe_from_euler(side_x, 35.8, 29.5), (108, 70, 44), "Wood")
+        for bz in range(-52, 54, 8):
+            if abs(bz) > 6:
+                make_part(bm, f"Baluster_{tag}_{bz}", (0.24, 3.0, 0.24), cframe_from_euler(side_x, 35.6, float(bz)), (98, 64, 40), "Wood")
 
-    # Mid-span Scenic Balconies (Sunset West + Canyon East)
     for b_dir, bname in [(-1, "WestSunsetBalcony"), (1, "EastCanyonBalcony")]:
         bx = b_dir * 9.8
         make_part(bm, bname, (6.8, 0.85, 11.0), cframe_from_euler(bx, 33.55, 0), (148, 102, 66), "WoodPlanks")
-        make_part(bm, f"{bname}_RailOuter", (0.35, 3.2, 11.0), cframe_from_euler(b_dir * 13.0, 35.5, 0), (108, 70, 44), "Wood")
-        make_part(bm, f"{bname}_RailN", (6.8, 3.2, 0.35), cframe_from_euler(bx, 35.5, -5.3), (108, 70, 44), "Wood")
-        make_part(bm, f"{bname}_RailS", (6.8, 3.2, 0.35), cframe_from_euler(bx, 35.5, 5.3), (108, 70, 44), "Wood")
+        make_part(bm, f"{bname}_GlassOuter", (0.2, 3.0, 10.6), cframe_from_euler(b_dir * 13.0, 35.5, 0), (206, 228, 244), "Glass", transparency=0.62, cast_shadow=False)
+        make_part(bm, f"{bname}_RailCapOuter", (0.4, 0.3, 11.0), cframe_from_euler(b_dir * 13.0, 37.1, 0), (108, 70, 44), "Wood")
+        make_part(bm, f"{bname}_RailN", (6.8, 0.3, 0.35), cframe_from_euler(bx, 37.1, -5.3), (108, 70, 44), "Wood")
+        make_part(bm, f"{bname}_RailS", (6.8, 0.3, 0.35), cframe_from_euler(bx, 37.1, 5.3), (108, 70, 44), "Wood")
         build_bench(bm, f"{bname}_Bench", bx, 34.0, 3.2, yaw=0.0 if b_dir < 0 else math.pi)
 
-    # 3. Twin Stone & Cedar Suspension Towers at Z = -34 and Z = +34 (rising up to Y = 64)
     for tz, tname in [(-34.0, "NorthTower"), (34.0, "SouthTower")]:
         for side_x, sname in [(-6.8, "W"), (6.8, "E")]:
-            # Stone pier descending cleanly down into gorge rocks/water (bottom Y = -8)
-            make_part(bm, f"{tname}_{sname}_Pier", (3.6, 44.0, 4.4), cframe_from_euler(side_x, 14.0, tz), (112, 116, 122), "Granite")
+            make_part(bm, f"{tname}_{sname}_Pier", (3.8, 46.0, 4.8), cframe_from_euler(side_x, 12.0, tz), (112, 116, 122), "Granite")
+            make_part(bm, f"{tname}_{sname}_Plinth", (4.6, 5.0, 5.6), cframe_from_euler(side_x, 34.0, tz), (96, 100, 108), "Slate")
             make_part(bm, f"{tname}_{sname}_Column", (2.4, 29.0, 2.8), cframe_from_euler(side_x, 49.5, tz), (124, 128, 134), "Granite")
             make_part(bm, f"{tname}_{sname}_Cap", (3.1, 1.4, 3.4), cframe_from_euler(side_x, 64.5, tz), (92, 62, 42), "Wood")
         make_part(bm, f"{tname}_ArchBeam", (15.6, 2.2, 2.4), cframe_from_euler(0, 61.5, tz), (126, 84, 52), "WoodPlanks")
         make_part(bm, f"{tname}_MidBeam", (15.0, 1.4, 1.8), cframe_from_euler(0, 48.0, tz), (118, 78, 48), "WoodPlanks")
 
-    # 4. Catenary Suspension Cables & Vertical Hangers
     for side_x, sname in [(-6.8, "W"), (6.8, "E")]:
-        # Center main span cable (Z -34 -> 34)
         build_cable_span(bm, f"MainCable_{sname}", (side_x, 64.0, -34.0), (side_x, 64.0, 34.0), 19.0, 12, 0.38)
-        # Side backstays (-58 -> -34, 34 -> 58)
         build_cable_span(bm, f"BackstayN_{sname}", (side_x, 34.5, -56.0), (side_x, 64.0, -34.0), 1.6, 5, 0.34)
         build_cable_span(bm, f"BackstayS_{sname}", (side_x, 64.0, 34.0), (side_x, 34.5, 56.0), 1.6, 5, 0.34)
-        # Vertical suspender rods along main span
         for zi in range(-28, 30, 8):
             t = (zi + 34.0) / 68.0
             cable_y = 64.0 - 19.0 * 4.0 * t * (1.0 - t)
             rod_h = max(2.0, cable_y - 34.0)
             make_part(bm, f"Hanger_{sname}_{zi}", (0.16, rod_h, 0.16), cframe_from_euler(side_x, 34.0 + rod_h * 0.5, float(zi)), (72, 78, 86), "Metal", can_collide=False)
 
-    # 5. Warm Bridge Lanterns & Terrace Benches
     for lz in (-50.0, -34.0, -18.0, -5.0, 5.0, 18.0, 34.0, 50.0):
         build_lantern_post(bm, f"BridgeLanternW_{int(lz)}", -6.35, 34.0, lz, 5.2)
         build_lantern_post(bm, f"BridgeLanternE_{int(lz)}", 6.35, 34.0, lz, 5.2)
@@ -513,28 +579,33 @@ def build_solstice_bridge(world_root: ET.Element):
 
 def build_golden_cove(world_root: ET.Element):
     cm = make_model(world_root, "GoldenCovePier")
-    # Shore ramp at (-100, 3.2..4.2, 56) up onto pier at Y = 4.2 extending out over sunset ocean to X = -170
     make_part(cm, "PierApproachRamp", (10.0, 1.2, 8.0), cframe_from_euler(-100.0, 3.7, 56.0, 0, 0, math.radians(-5)), (134, 90, 54), "WoodPlanks")
     make_part(cm, "MainPierDeck", (68.0, 0.8, 7.6), cframe_from_euler(-136.0, 4.2, 56.0), (148, 102, 64), "WoodPlanks")
-    # Boat launch slip spur on North side (-150, 56 -> 63)
     make_part(cm, "KayakSlipDeck", (10.0, 0.7, 8.0), cframe_from_euler(-150.0, 2.0, 62.0), (132, 88, 52), "WoodPlanks")
     make_part(cm, "SlipStep1", (4.0, 0.8, 3.0), cframe_from_euler(-146.5, 3.2, 59.5), (132, 88, 52), "WoodPlanks")
 
-    # Pier pilings driven deep into sand seabed (Y = -8 to 5.4)
+    # Upright vertical pilings rooted into deep sand seabed (-12 to +5.6)
     for px in range(-106, -172, -10):
         for pz in (52.5, 59.5):
-            make_part(cm, f"Piling_{-px}_{int(pz)}", (1.1, 13.5, 1.1), cframe_from_euler(float(px), -1.0, pz), (88, 62, 42), "Wood", shape="Cylinder")
+            make_vertical_cylinder(cm, f"Piling_{-px}_{int(pz)}", 1.1, 17.6, float(px), -3.2, pz, (88, 62, 42), "Wood")
 
     build_lantern_post(cm, "PierLantern1", -118.0, 4.6, 52.6, 4.8)
     build_lantern_post(cm, "PierLantern2", -144.0, 4.6, 52.6, 4.8)
     build_lantern_post(cm, "PierEndLantern", -168.0, 4.6, 59.2, 4.8)
     build_bench(cm, "PierBench", -158.0, 4.6, 54.0, yaw=math.radians(-90))
 
-    # Driftwood beach bonfire pit at (-92, 3.2, 70)
     fire_y = terrain_height_at(-92.0, 70.0)
+    rng = random.Random(77)
     for i in range(8):
         ang = i * (math.pi / 4.0)
-        make_part(cm, f"CoveFireRock_{i+1}", (1.1, 0.8, 1.1), cframe_from_euler(-92.0 + math.cos(ang) * 2.2, fire_y + 0.3, 70.0 + math.sin(ang) * 2.2), (104, 108, 114), "Rock", shape="Ball")
+        make_part(
+            cm,
+            f"CoveFireRock_{i+1}",
+            (1.15, 0.8, 1.0),
+            cframe_from_euler(-92.0 + math.cos(ang) * 2.2, fire_y + 0.25, 70.0 + math.sin(ang) * 2.2, 0, rng.uniform(0, 6.28), 0),
+            (104, 108, 114),
+            "Rock",
+        )
     build_bench(cm, "BeachDriftBench1", -87.0, fire_y, 73.5, yaw=math.radians(-135))
     build_bench(cm, "BeachDriftBench2", -97.0, fire_y, 73.5, yaw=math.radians(135))
 
@@ -543,24 +614,23 @@ def build_headland_lighthouse(world_root: ET.Element):
     lm = make_model(world_root, "HeadlandLighthouse")
     bx, by, bz = -126.0, 42.0, 168.0
 
-    # Stone foundation plinth & walkway
-    make_part(lm, "LighthousePlinth", (18.0, 2.2, 18.0), cframe_from_euler(bx, by + 0.6, bz), (118, 122, 128), "Granite")
-    # Cylindrical tapering white/crimson lighthouse tower
-    make_part(lm, "TowerLower", (11.5, 16.0, 11.5), cframe_from_euler(bx, by + 9.5, bz), (236, 234, 228), "Concrete", shape="Cylinder")
-    make_part(lm, "TowerStripe", (10.6, 6.0, 10.6), cframe_from_euler(bx, by + 20.5, bz), (186, 68, 56), "Concrete", shape="Cylinder")
-    make_part(lm, "TowerUpper", (9.6, 10.0, 9.6), cframe_from_euler(bx, by + 28.5, bz), (238, 236, 230), "Concrete", shape="Cylinder")
+    make_part(lm, "LighthousePlinth", (18.0, 2.4, 18.0), cframe_from_euler(bx, by + 0.6, bz), (118, 122, 128), "Granite")
+    # Upright tapering masonry drums using make_vertical_cylinder!
+    make_vertical_cylinder(lm, "TowerLower", 11.4, 16.0, bx, by + 9.5, bz, (236, 234, 228), "Concrete")
+    make_vertical_cylinder(lm, "TowerStripe", 10.6, 6.0, bx, by + 20.5, bz, (186, 68, 56), "Concrete")
+    make_vertical_cylinder(lm, "TowerUpper", 9.6, 10.0, bx, by + 28.5, bz, (238, 236, 230), "Concrete")
 
-    # Iron gallery ring & glass lantern dome
-    make_part(lm, "GalleryDeck", (13.6, 1.0, 13.6), cframe_from_euler(bx, by + 34.0, bz), (52, 58, 66), "Metal", shape="Cylinder")
-    make_part(lm, "LanternGlass", (8.2, 6.2, 8.2), cframe_from_euler(bx, by + 37.5, bz), (210, 232, 246), "Glass", transparency=0.55, cast_shadow=False, shape="Cylinder")
-    make_part(lm, "CopperDome", (9.8, 3.2, 9.8), cframe_from_euler(bx, by + 42.0, bz), (76, 118, 108), "Metal", shape="Ball")
+    make_vertical_cylinder(lm, "GalleryDeck", 13.8, 1.1, bx, by + 34.0, bz, (52, 58, 66), "Metal")
+    make_vertical_cylinder(lm, "LanternGlass", 8.2, 6.2, bx, by + 37.5, bz, (210, 232, 246), "Glass", transparency=0.55, cast_shadow=False)
+    make_vertical_cylinder(lm, "CopperCupolaLower", 9.6, 1.8, bx, by + 41.4, bz, (76, 118, 108), "Metal")
+    make_vertical_cylinder(lm, "CopperCupolaTop", 6.2, 1.8, bx, by + 43.0, bz, (76, 118, 108), "Metal")
+    make_vertical_cylinder(lm, "SpireFinial", 0.5, 4.0, bx, by + 45.2, bz, (48, 54, 62), "Metal")
 
-    beacon, _ = make_part(lm, "LighthouseBeaconPivot", (3.6, 3.2, 3.6), cframe_from_euler(bx, by + 37.5, bz), (255, 224, 152), "Neon", can_collide=False, cast_shadow=False, shape="Cylinder")
-    add_point_light(beacon, "BeaconAmbient", (255, 214, 146), 3.0, 48.0)
+    beacon, _ = make_vertical_cylinder(lm, "LighthouseBeaconPivot", 3.4, 3.2, bx, by + 37.5, bz, (255, 224, 152), "Neon", can_collide=False, cast_shadow=False)
+    add_point_light(beacon, "BeaconAmbient", (255, 214, 146), 3.0, 52.0)
     add_spot_light(beacon, "SweepFront", (255, 222, 164), 6.0, 120.0, 52.0, "Front")
     add_spot_light(beacon, "SweepBack", (255, 222, 164), 6.0, 120.0, 52.0, "Back")
 
-    # Keeper cottage beside tower
     make_part(lm, "KeeperCabinBase", (14.0, 1.4, 11.0), cframe_from_euler(bx + 15.0, by + 0.5, bz - 10.0), (112, 116, 122), "Cobblestone")
     make_part(lm, "KeeperWallN", (13.0, 8.0, 2.0), cframe_from_euler(bx + 15.0, by + 5.2, bz - 14.5), (222, 218, 210), "WoodPlanks")
     make_part(lm, "KeeperWallS", (13.0, 8.0, 2.0), cframe_from_euler(bx + 15.0, by + 5.2, bz - 5.5), (222, 218, 210), "WoodPlanks")
@@ -574,30 +644,26 @@ def build_headland_lighthouse(world_root: ET.Element):
 
 
 def build_waterfall_and_camp(world_root: ET.Element):
-    # 1. Waterfall Viewing & Fishing Deck at (146, 19.2, 18) + Gorge Dock at (98, 3.0, 22)
     wm = make_model(world_root, "WaterfallBasinProps")
     make_part(wm, "LagoonViewDeck", (14.0, 1.0, 12.0), cframe_from_euler(146.0, 19.2, 18.0), (138, 94, 58), "WoodPlanks")
-    make_part(wm, "LagoonPierL", (1.0, 9.0, 1.0), cframe_from_euler(140.0, 15.0, 13.0), (88, 60, 40), "Wood", shape="Cylinder")
-    make_part(wm, "LagoonPierR", (1.0, 9.0, 1.0), cframe_from_euler(152.0, 15.0, 13.0), (88, 60, 40), "Wood", shape="Cylinder")
+    make_vertical_cylinder(wm, "LagoonPierL", 1.1, 10.0, 140.0, 14.5, 13.0, (88, 60, 40), "Wood")
+    make_vertical_cylinder(wm, "LagoonPierR", 1.1, 10.0, 152.0, 14.5, 13.0, (88, 60, 40), "Wood")
     build_bench(wm, "LagoonBench", 143.0, 19.7, 21.0, yaw=math.pi)
     build_lantern_post(wm, "LagoonLantern", 151.0, 19.7, 21.0, 5.5)
 
-    # Lower River Gorge Kayak Dock near (98, 2.8, 12)
     make_part(wm, "RiverGorgeDockDeck", (10.0, 0.9, 14.0), cframe_from_euler(98.0, 2.6, 12.0), (136, 92, 56), "WoodPlanks")
     make_part(wm, "RiverDockStep", (9.0, 0.9, 6.0), cframe_from_euler(98.0, 3.0, 20.0), (126, 84, 50), "WoodPlanks")
     build_lantern_post(wm, "RiverDockLantern", 94.0, 3.0, 16.0, 5.2)
 
-    # 2. Whispering Pine Camp at (82, 16, 114)
     pm = make_model(world_root, "WhisperingPineCamp")
     cx, cy, cz = 82.0, 16.0, 114.0
     for i in range(8):
         ang = i * (math.pi / 4.0)
-        make_part(pm, f"CampRock_{i+1}", (1.1, 0.85, 1.1), cframe_from_euler(cx + math.cos(ang) * 2.3, cy + 0.35, cz + math.sin(ang) * 2.3), (108, 112, 118), "Rock", shape="Ball")
+        make_part(pm, f"CampRock_{i+1}", (1.15, 0.85, 1.0), cframe_from_euler(cx + math.cos(ang) * 2.3, cy + 0.3, cz + math.sin(ang) * 2.3, 0, ang, 0), (108, 112, 118), "Rock")
     build_bench(pm, "CampBench1", cx, cy, cz + 7.2, yaw=0.0)
     build_bench(pm, "CampBench2", cx + 7.2, cy, cz, yaw=math.pi * 0.5)
     build_lantern_post(pm, "CampLantern", cx - 8.5, cy, cz - 6.0, 6.2)
 
-    # Cozy Ranger Cabin at (98, 16, 124) facing campfire
     rx, ry, rz = 98.0, 16.0, 124.0
     make_part(pm, "CabinFoundation", (16.0, 1.4, 14.0), cframe_from_euler(rx, ry + 0.6, rz), (104, 108, 114), "Cobblestone")
     make_part(pm, "CabinWallN", (14.0, 8.0, 2.0), cframe_from_euler(rx, ry + 5.2, rz - 5.5), (124, 82, 52), "Wood")
@@ -611,7 +677,6 @@ def build_waterfall_and_camp(world_root: ET.Element):
 
 
 def build_alpine_landmarks(world_root: ET.Element):
-    # 1. Timberline Switchback Rest (-38, 74, -148)
     tm = make_model(world_root, "TimberlineRest")
     tx, ty, tz = -38.0, 74.0, -148.0
     make_part(tm, "TimberDeck", (14.0, 1.0, 12.0), cframe_from_euler(tx, ty + 0.4, tz), (126, 86, 56), "WoodPlanks")
@@ -623,20 +688,17 @@ def build_alpine_landmarks(world_root: ET.Element):
     build_bench(tm, "TimberlineBench", tx + 3.0, ty + 0.9, tz + 3.0, yaw=math.radians(-25))
     build_lantern_post(tm, "TimberlineLantern", tx - 5.5, ty + 0.9, tz + 5.5, 5.5)
 
-    # 2. Frostpeak Hot Spring & A-Frame Lodge (pool at (44, 117.4, -222), lodge at (72, 118, -226))
     fm = make_model(world_root, "FrostpeakHotSpring")
-    # Rim stones ringing the steaming thermal pool
     for i in range(14):
         ang = i * (2.0 * math.pi / 14.0)
         rx = 44.0 + math.cos(ang) * 10.8
         rz = -222.0 + math.sin(ang) * 10.8
-        make_part(fm, f"PoolRimRock_{i+1}", (4.2, 2.0, 3.6), cframe_from_euler(rx, 117.6, rz, 0, -ang, 0), (118, 124, 132), "Granite", shape="Ball")
+        make_part(fm, f"PoolRimRock_{i+1}", (4.2, 2.0, 3.6), cframe_from_euler(rx, 117.5, rz, 0.1, -ang, -0.08), (118, 124, 132), "Granite")
     make_part(fm, "BathhouseDeck", (11.0, 1.0, 9.0), cframe_from_euler(54.0, 118.2, -214.0), (138, 94, 58), "WoodPlanks")
     build_bench(fm, "SpringBench", 54.0, 118.7, -212.0, yaw=math.radians(135))
     build_lantern_post(fm, "SpringLantern1", 57.5, 118.7, -217.5, 5.4)
     build_lantern_post(fm, "SpringLantern2", 33.5, 118.2, -219.5, 5.4)
 
-    # A-Frame Alpine Timber Lodge at (72, 118, -226)
     lx, ly, lz = 72.0, 118.0, -226.0
     make_part(fm, "LodgeDeck", (18.0, 1.6, 16.0), cframe_from_euler(lx, ly + 0.7, lz), (124, 84, 52), "WoodPlanks")
     make_part(fm, "LodgeAFrameL", (16.5, 2.2, 13.0), cframe_from_euler(lx - 4.2, ly + 8.5, lz, 0, 0, math.radians(56)), (96, 62, 42), "Wood")
@@ -648,25 +710,21 @@ def build_alpine_landmarks(world_root: ET.Element):
     glow_p, _ = make_part(fm, "LodgeWarmPorch", (1.2, 1.2, 1.2), cframe_from_euler(lx, ly + 6.0, lz + 7.2), (255, 206, 130), "Neon", can_collide=False, cast_shadow=False)
     add_point_light(glow_p, "LanternGlow", (255, 198, 122), 2.4, 34.0)
 
-    # 3. Solstice Glacier Summit Overlook & Hang-Glider Launch Ramp (164, 162, -268)
     sm = make_model(world_root, "GlacierSummitOverlook")
     sx, sy, sz = 164.0, 162.0, -268.0
     make_part(sm, "SummitDeck", (20.0, 1.2, 18.0), cframe_from_euler(sx, sy + 0.5, sz), (138, 94, 58), "WoodPlanks")
-    # Glass windbreak panels along North & East edges (CastShadow=false)
     make_part(sm, "WindGlassN", (18.0, 3.6, 0.35), cframe_from_euler(sx, sy + 2.9, sz - 8.6), (206, 232, 248), "Glass", transparency=0.62, cast_shadow=False)
     make_part(sm, "WindGlassE", (0.35, 3.6, 16.0), cframe_from_euler(sx + 9.6, sy + 2.9, sz), (206, 232, 248), "Glass", transparency=0.62, cast_shadow=False)
     make_part(sm, "SummitCairnBase", (4.4, 2.4, 4.4), cframe_from_euler(sx + 4.0, sy + 2.3, sz - 4.0), (112, 118, 128), "Granite")
-    make_part(sm, "SummitCairnTop", (2.6, 3.2, 2.6), cframe_from_euler(sx + 4.0, sy + 4.8, sz - 4.0), (206, 236, 250), "Marble", shape="Ball")
+    make_part(sm, "SummitCairnTop", (2.6, 3.2, 2.6), cframe_from_euler(sx + 4.0, sy + 4.8, sz - 4.0, 0.15, 0.6, -0.1), (206, 236, 250), "Marble", shape="Wedge")
     build_bench(sm, "SummitBench", sx + 1.0, sy + 1.1, sz - 6.0, yaw=0.0)
     build_lantern_post(sm, "SummitBeacon", sx + 7.5, sy + 1.1, sz + 6.0, 6.8)
 
-    # Hang-Glider Timber Launch Ramp jutting West-Southwest toward bridge & sunset
     ramp_cf = cframe_look_at((150.0, 163.0, -264.0), (134.0, 163.2, -256.0))
     make_part(sm, "GliderLaunchDeck", (6.5, 0.9, 14.0), ramp_cf, (158, 110, 68), "WoodPlanks")
     make_part(sm, "GliderFlagL", (0.4, 6.5, 0.4), cframe_from_euler(144.0, 166.2, -258.5), (224, 128, 66), "Metal")
     make_part(sm, "GliderFlagCloth", (0.2, 1.4, 3.2), cframe_from_euler(144.0, 168.5, -257.0), (245, 178, 96), "Fabric", can_collide=False)
 
-    # Sculpted Glacier Crystals on high northern flank
     glacier_spots = [
         (178.0, -282.0, 10.0),
         (146.0, -284.0, 8.5),
@@ -700,69 +758,106 @@ def is_clear_of_trails_and_landmarks(x: float, z: float, min_dist: float = 16.0)
     return True
 
 
+def build_realistic_evergreen(parent: ET.Element, name: str, x: float, y: float, z: float, scale: float, rng: random.Random):
+    tm = make_model(parent, name)
+    trunk_h = 15.0 * scale
+    # Embedded upright cylinder trunk (bottom sunk ~4 studs below ground before runtime raycast snap)
+    make_vertical_cylinder(tm, "Trunk", 1.35 * scale, trunk_h, x, y + trunk_h * 0.5 - 3.5, z, (84, 58, 40), "Wood", ry=rng.uniform(0, 6.28))
+
+    is_snowy = y >= 72.0
+    tiers = [
+        (8.6 * scale, 1.4 * scale, 5.8 * scale),
+        (7.0 * scale, 1.3 * scale, 8.2 * scale),
+        (5.4 * scale, 1.2 * scale, 10.6 * scale),
+        (3.8 * scale, 1.1 * scale, 12.8 * scale),
+        (2.2 * scale, 1.0 * scale, 14.6 * scale),
+    ]
+    b_idx = 0
+    for t_i, (span, thick, dy) in enumerate(tiers):
+        col = (224, 236, 248) if (is_snowy and t_i >= 2) else ((42, 82, 50) if t_i % 2 == 0 else (34, 70, 44))
+        mat = "Marble" if (is_snowy and t_i >= 2) else "LeafyGrass"
+        for sub in range(2):
+            b_idx += 1
+            yaw = rng.uniform(0, math.pi) + sub * (math.pi * 0.5)
+            droop = rng.uniform(-0.18, 0.18)
+            make_part(
+                tm,
+                f"EvergreenBough_{b_idx}",
+                (span, thick, span * 0.65),
+                cframe_from_euler(x, y + dy - 1.5, z, droop, yaw, -droop),
+                col,
+                mat,
+                can_collide=False,
+            )
+
+
+def build_realistic_deciduous(parent: ET.Element, name: str, x: float, y: float, z: float, scale: float, leaf_prefix: str, col_a: Tuple[int, int, int], col_b: Tuple[int, int, int], rng: random.Random):
+    tm = make_model(parent, name)
+    trunk_h = 11.0 * scale
+    make_vertical_cylinder(tm, "Trunk", 1.15 * scale, trunk_h, x, y + trunk_h * 0.5 - 3.0, z, (98, 72, 52), "Wood")
+    # Branching angled wood limbs + multi-cluster organic leaves (ZERO round balls!)
+    for idx, (ox, oy, oz, sx, sy, sz) in enumerate([
+        (-2.2 * scale, 7.6 * scale, 1.2 * scale, 6.2 * scale, 3.6 * scale, 5.8 * scale),
+        (2.4 * scale, 8.0 * scale, -1.0 * scale, 5.8 * scale, 3.8 * scale, 6.0 * scale),
+        (0.2 * scale, 9.4 * scale, 2.0 * scale, 6.4 * scale, 3.6 * scale, 5.4 * scale),
+        (-0.8 * scale, 9.8 * scale, -2.0 * scale, 5.4 * scale, 3.4 * scale, 5.6 * scale),
+        (0.0, 10.6 * scale, 0.0, 5.8 * scale, 3.4 * scale, 5.2 * scale),
+    ]):
+        col = col_a if idx % 2 == 0 else col_b
+        make_part(
+            tm,
+            f"{leaf_prefix}_{idx+1}",
+            (sx, sy, sz),
+            cframe_from_euler(x + ox, y + oy - 1.2, z + oz, rng.uniform(-0.22, 0.22), rng.uniform(0, 6.28), rng.uniform(-0.22, 0.22)),
+            col,
+            "LeafyGrass",
+            can_collide=False,
+        )
+
+
 def build_nature_scatter(world_root: ET.Element):
     nm = make_model(world_root, "Nature")
     rng = random.Random(202612)
     trees_placed = 0
     attempts = 0
-    while trees_placed < 135 and attempts < 2200:
+    while trees_placed < 145 and attempts < 2600:
         attempts += 1
-        x = rng.uniform(-105.0, 260.0)
-        z = rng.uniform(-295.0, 215.0)
-        if not is_clear_of_trails_and_landmarks(x, z, 17.5):
+        x = rng.uniform(-110.0, 290.0)
+        z = rng.uniform(-315.0, 235.0)
+        if not is_clear_of_trails_and_landmarks(x, z, 18.0):
             continue
         y = terrain_height_at(x, z)
-        if y < 6.0 or y > 130.0:
+        if y < 5.5 or y > 130.0:
             continue
         trees_placed += 1
-        scale = rng.uniform(0.95, 1.48)
-        trunk_h = 11.0 * scale
-        tm = make_model(nm, f"FjordPine_{trees_placed}")
-        make_part(tm, "Trunk", (1.3 * scale, trunk_h, 1.3 * scale), cframe_from_euler(x, y + trunk_h * 0.45, z), (84, 58, 40), "Wood", shape="Cylinder")
+        scale = rng.uniform(0.95, 1.45)
 
-        # Frost-dusted pine foliage at alpine altitudes (> 72m)
-        is_snowy = y >= 72.0
-        for tier, (rad, th, dy) in enumerate([
-            (7.4 * scale, 5.2 * scale, trunk_h * 0.62),
-            (5.6 * scale, 4.8 * scale, trunk_h * 0.90),
-            (3.6 * scale, 4.4 * scale, trunk_h * 1.18),
-        ]):
-            col = (212, 226, 238) if (is_snowy and tier >= 1) else ((48, 86, 54) if tier == 0 else (38, 76, 48))
-            mat = "Marble" if (is_snowy and tier >= 1) else "LeafyGrass"
-            make_part(
-                tm,
-                f"Canopy_{tier+1}",
-                (rad, th, rad),
-                cframe_from_euler(x, y + dy, z, 0, rng.uniform(0, 6.28), 0),
-                col,
-                mat,
-                can_collide=False,
-                shape="Ball",
-            )
+        # Mix realistic Alpine Pines with Seasonal Deciduous Blossom/Maple/Valley trees!
+        dist_wf = math.sqrt((x - 150.0) ** 2 + (z + 8.0) ** 2)
+        dist_camp = math.sqrt((x - 82.0) ** 2 + (z - 114.0) ** 2)
+        if y < 68.0 and dist_wf < 95.0 and rng.random() < 0.65:
+            build_realistic_deciduous(nm, f"FjordDeciduous_{trees_placed}", x, y, z, scale, "SpringLeaf", (246, 186, 208), (252, 232, 240), rng)
+        elif y < 68.0 and dist_camp < 85.0 and rng.random() < 0.65:
+            build_realistic_deciduous(nm, f"FjordDeciduous_{trees_placed}", x, y, z, scale, "AutumnLeaf", (218, 86, 48), (236, 168, 56), rng)
+        elif y < 62.0 and rng.random() < 0.38:
+            build_realistic_deciduous(nm, f"FjordDeciduous_{trees_placed}", x, y, z, scale, "DeciduousLeaf", (76, 124, 58), (98, 138, 62), rng)
+        else:
+            build_realistic_evergreen(nm, f"FjordPine_{trees_placed}", x, y, z, scale, rng)
 
-    # Coastal & Alpine Scenic Boulders
     rocks_placed = 0
-    for _ in range(90):
-        rx = rng.uniform(-138.0, 220.0)
-        rz = rng.uniform(-280.0, 200.0)
-        if not is_clear_of_trails_and_landmarks(rx, rz, 14.0):
+    for _ in range(95):
+        rx = rng.uniform(-138.0, 240.0)
+        rz = rng.uniform(-295.0, 210.0)
+        if not is_clear_of_trails_and_landmarks(rx, rz, 14.5):
             continue
         ry = terrain_height_at(rx, rz)
-        if ry < -1.0 or ry > 170.0:
+        if ry < -1.0 or ry > 175.0:
             continue
         rocks_placed += 1
-        rs = rng.uniform(2.5, 6.5)
+        rs = rng.uniform(2.5, 6.2)
         col = (232, 240, 248) if ry >= 88.0 else ((62, 66, 74) if rx < -95.0 else (106, 112, 118))
         mat = "Marble" if ry >= 88.0 else ("Basalt" if rx < -95.0 else "Rock")
-        make_part(
-            nm,
-            f"FjordBoulder_{rocks_placed}",
-            (rs * 1.3, rs * 0.85, rs * 1.1),
-            cframe_from_euler(rx, ry + rs * 0.2, rz, rng.uniform(-0.2, 0.2), rng.uniform(0, 6.28), rng.uniform(-0.2, 0.2)),
-            col,
-            mat,
-            shape="Ball",
-        )
+        build_faceted_boulder(nm, f"FjordBoulder_{rocks_placed}", rx, ry, rz, rs, col, mat, rng)
 
 
 def build_trail_lanterns(world_root: ET.Element):
@@ -777,18 +872,17 @@ def build_trail_lanterns(world_root: ET.Element):
         (112.0, -248.0),
     ]
     for idx, (lx, lz) in enumerate(posts, start=1):
-        ly = terrain_height_at(lx, lz)
+        ly = terrain_height_at(lx + 5.5, lz)
         build_lantern_post(lm, f"TrailLantern_{idx}", lx + 5.5, ly - 0.3, lz, 5.8)
 
 
 def add_script_item(parent: ET.Element, file_path: Path):
-    pass  # Replaced dynamically in write_rbxlx()
+    pass
 
 
 def build_place() -> str:
     root = ET.Element("roblox", {"version": "4"})
 
-    # 1. Workspace
     ws_item, ws_props = make_item(root, "Workspace", "Workspace")
     add_prop(ws_props, "bool", "StreamingEnabled", "false")
     cam_ref = next_ref()
@@ -804,7 +898,7 @@ def build_place() -> str:
     _, clouds_props = make_item(terrain_item, "Clouds", "SolsticeClouds")
     add_prop(clouds_props, "float", "Cover", "0.56")
     add_prop(clouds_props, "float", "Density", "0.42")
-    add_color3(clouds_props, "Color", 255, 206, 166)
+    add_color3(clouds_props, "Color", 255, 208, 168)
 
     world_model = make_model(ws_item, "SolsticeWorld")
     build_solstice_bridge(world_model)
@@ -815,35 +909,33 @@ def build_place() -> str:
     build_trail_lanterns(world_model)
     build_nature_scatter(world_model)
 
-    # 2. MaterialService
     _, ms_props = make_item(root, "MaterialService", "MaterialService")
     add_prop(ms_props, "bool", "Use2022Materials", "true")
 
-    # 3. Lighting (Unified Realistic + Golden Hour Sunset + Post-FX)
     light_item, l_props = make_item(root, "Lighting", "Lighting")
     add_prop(l_props, "token", "Technology", "4")
     add_prop(l_props, "token", "LightingStyle", str(LIGHTING_STYLE_REALISTIC))
     add_prop(l_props, "bool", "PrioritizeLightingQuality", "true")
     add_prop(l_props, "bool", "GlobalShadows", "true")
     add_prop(l_props, "float", "ShadowSoftness", "0.35")
-    add_prop(l_props, "float", "ClockTime", "17.65")
-    add_prop(l_props, "float", "GeographicLatitude", "28")
-    add_prop(l_props, "float", "Brightness", "2.6")
+    add_prop(l_props, "float", "ClockTime", "17.55")
+    add_prop(l_props, "float", "GeographicLatitude", "24")
+    add_prop(l_props, "float", "Brightness", "2.8")
     add_prop(l_props, "float", "EnvironmentDiffuseScale", "1")
     add_prop(l_props, "float", "EnvironmentSpecularScale", "1")
     add_prop(l_props, "float", "ExposureCompensation", "0.08")
-    add_color3(l_props, "Ambient", 72, 54, 58)
-    add_color3(l_props, "OutdoorAmbient", 118, 92, 86)
-    add_color3(l_props, "ColorShift_Top", 255, 184, 112)
-    add_color3(l_props, "ColorShift_Bottom", 92, 74, 108)
+    add_color3(l_props, "Ambient", 76, 56, 60)
+    add_color3(l_props, "OutdoorAmbient", 124, 96, 88)
+    add_color3(l_props, "ColorShift_Top", 255, 188, 118)
+    add_color3(l_props, "ColorShift_Bottom", 96, 78, 112)
 
     _, atmo_p = make_item(light_item, "Atmosphere", "SolsticeAtmosphere")
-    add_prop(atmo_p, "float", "Density", "0.28")
+    add_prop(atmo_p, "float", "Density", "0.27")
     add_prop(atmo_p, "float", "Offset", "0.14")
-    add_color3(atmo_p, "Color", 246, 178, 128)
-    add_color3(atmo_p, "Decay", 142, 92, 110)
-    add_prop(atmo_p, "float", "Glare", "0.62")
-    add_prop(atmo_p, "float", "Haze", "1.65")
+    add_color3(atmo_p, "Color", 248, 182, 132)
+    add_color3(atmo_p, "Decay", 146, 94, 112)
+    add_prop(atmo_p, "float", "Glare", "0.74")
+    add_prop(atmo_p, "float", "Haze", "1.55")
 
     _, sky_p = make_item(light_item, "Sky", "SolsticeSky")
     add_prop(sky_p, "bool", "CelestialBodiesShown", "true")
@@ -853,12 +945,12 @@ def build_place() -> str:
 
     _, rays_p = make_item(light_item, "SunRaysEffect", "SunsetRays")
     add_prop(rays_p, "bool", "Enabled", "true")
-    add_prop(rays_p, "float", "Intensity", "0.18")
+    add_prop(rays_p, "float", "Intensity", "0.22")
     add_prop(rays_p, "float", "Spread", "0.75")
 
     _, bloom_p = make_item(light_item, "BloomEffect", "SolsticeBloom")
     add_prop(bloom_p, "bool", "Enabled", "true")
-    add_prop(bloom_p, "float", "Intensity", "0.42")
+    add_prop(bloom_p, "float", "Intensity", "0.40")
     add_prop(bloom_p, "float", "Size", "24")
     add_prop(bloom_p, "float", "Threshold", "1.1")
 
@@ -876,11 +968,9 @@ def build_place() -> str:
     add_prop(dof_p, "float", "InFocusRadius", "60")
     add_prop(dof_p, "float", "NearIntensity", "0.0")
 
-    # 4. SoundService
     _, ss_props = make_item(root, "SoundService", "SoundService")
     add_prop(ss_props, "token", "AmbientReverb", str(REVERB_FOREST))
 
-    # 5. ReplicatedStorage (Modules + Remotes + ClientBus)
     rs_item, _ = make_item(root, "ReplicatedStorage", "ReplicatedStorage")
     mods_item, _ = make_item(rs_item, "Folder", "Modules")
     for fp in sorted((SRC_DIR / "shared").glob("*.luau")):
@@ -892,12 +982,10 @@ def build_place() -> str:
 
     make_item(rs_item, "BindableEvent", "ClientBus")
 
-    # 6. ServerScriptService
     sss_item, _ = make_item(root, "ServerScriptService", "ServerScriptService")
     for fp in sorted((SRC_DIR / "server").glob("*.luau")):
         add_script_item(sss_item, fp)
 
-    # 7. StarterPlayer
     sp_item, sp_props = make_item(root, "StarterPlayer", "StarterPlayer")
     add_prop(sp_props, "token", "CameraMode", str(CAMERA_MODE_CLASSIC))
     add_prop(sp_props, "float", "CameraMinZoomDistance", "0.5")

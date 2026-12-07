@@ -1,7 +1,7 @@
 --!strict
 -- WorldBuilder.luau
--- Wires runtime animations (waterfall spray, hot spring steam, campfires, fireflies, rotating lighthouse)
--- and interactive ProximityPrompts cleanly atop the pre-baked SolsticeWorld model.
+-- Runtime terrain-snapping for all trees, boulders, and trail lanterns + waterfall/rapids mist,
+-- hot spring steam, campfires, fireflies, rotating lighthouse, and interactive ProximityPrompts.
 
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
@@ -10,7 +10,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local WorldLayout = require(Modules:WaitForChild("WorldLayout"))
-local GameConfig = require(Modules:WaitForChild("GameConfig"))
 
 local WorldBuilder = {}
 
@@ -52,8 +51,110 @@ local function upgradeSnowMaterials(worldFolder: Instance)
 	end
 end
 
-local function createWaterfallEffects(fxFolder: Instance)
-	-- Waterfall falling mist curtains between upper lagoon (128, 17, -10) and lower river (120, 0, -10)
+-- Exact world bottom Y calculation across a part's oriented bounding box
+local function partWorldBottomY(part: BasePart): number
+	local cf = part.CFrame
+	local hs = part.Size * 0.5
+	local extentY = math.abs(cf.XVector.Y) * hs.X + math.abs(cf.YVector.Y) * hs.Y + math.abs(cf.ZVector.Y) * hs.Z
+	return cf.Position.Y - extentY
+end
+
+local function snapModelToTerrain(inst: Instance, rayParams: RaycastParams, embedDepth: number, rejectWater: boolean)
+	if inst:IsA("Model") then
+		local basePart = inst:FindFirstChild("Trunk") or inst:FindFirstChild("PostBase") or inst:FindFirstChildWhichIsA("BasePart")
+		if not basePart or not basePart:IsA("BasePart") then
+			return
+		end
+		local pos = basePart.Position
+		local result = Workspace:Raycast(Vector3.new(pos.X, 340, pos.Z), Vector3.new(0, -420, 0), rayParams)
+		if not result then
+			if rejectWater then
+				inst:Destroy()
+			end
+			return
+		end
+		if rejectWater and (result.Material == Enum.Material.Water or result.Position.Y < 1.5) then
+			inst:Destroy()
+			return
+		end
+
+		local lowestY = math.huge
+		if inst:FindFirstChild("Trunk") and basePart.Name == "Trunk" then
+			lowestY = partWorldBottomY(basePart)
+		elseif inst:FindFirstChild("PostBase") and basePart.Name == "PostBase" then
+			lowestY = partWorldBottomY(basePart)
+		else
+			for _, d in ipairs(inst:GetDescendants()) do
+				if d:IsA("BasePart") then
+					local b = partWorldBottomY(d)
+					if b < lowestY then
+						lowestY = b
+					end
+				end
+			end
+		end
+
+		if lowestY < math.huge then
+			local deltaY = (result.Position.Y - embedDepth) - lowestY
+			if math.abs(deltaY) > 0.05 then
+				local offset = Vector3.new(0, deltaY, 0)
+				for _, d in ipairs(inst:GetDescendants()) do
+					if d:IsA("BasePart") then
+						d.CFrame = d.CFrame + offset
+					end
+				end
+			end
+		end
+	elseif inst:IsA("BasePart") then
+		local pos = inst.Position
+		local result = Workspace:Raycast(Vector3.new(pos.X, 340, pos.Z), Vector3.new(0, -420, 0), rayParams)
+		if not result then
+			return
+		end
+		if rejectWater and result.Material == Enum.Material.Water then
+			inst:Destroy()
+			return
+		end
+		local lowestY = partWorldBottomY(inst)
+		local deltaY = (result.Position.Y - embedDepth) - lowestY
+		if math.abs(deltaY) > 0.05 then
+			inst.CFrame = inst.CFrame + Vector3.new(0, deltaY, 0)
+		end
+	end
+end
+
+local function snapPropsToTerrain(worldFolder: Instance)
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Include
+	rayParams.FilterDescendantsInstances = { Workspace.Terrain }
+	rayParams.IgnoreWater = false
+
+	local nature = worldFolder:FindFirstChild("Nature")
+	if nature then
+		local children = nature:GetChildren()
+		for i, child in ipairs(children) do
+			local cname = child.Name
+			if string.find(cname, "Pine") or string.find(cname, "Deciduous") then
+				snapModelToTerrain(child, rayParams, 3.2, true)
+			elseif string.find(cname, "Boulder") then
+				snapModelToTerrain(child, rayParams, 1.4, false)
+			end
+			if i % 35 == 0 then
+				task.wait()
+			end
+		end
+	end
+
+	local lanterns = worldFolder:FindFirstChild("TrailLanterns")
+	if lanterns then
+		for _, post in ipairs(lanterns:GetChildren()) do
+			snapModelToTerrain(post, rayParams, 0.45, true)
+		end
+	end
+end
+
+local function createWaterfallAndShoreFX(fxFolder: Instance)
+	-- Multi-stream falling water curtains + mist at Emerald Waterfall (x=124.5, z=-10)
 	for idx = -1, 1 do
 		local zPos = -10 + idx * 5.2
 		local strip = Instance.new("Part")
@@ -65,7 +166,7 @@ local function createWaterfallEffects(fxFolder: Instance)
 		strip.CastShadow = false
 		strip.Color = Color3.fromRGB(224, 246, 255)
 		strip.Material = Enum.Material.SmoothPlastic
-		strip.Transparency = 0.42
+		strip.Transparency = 0.44
 		strip.Parent = fxFolder
 
 		local mist = Instance.new("ParticleEmitter")
@@ -73,23 +174,22 @@ local function createWaterfallEffects(fxFolder: Instance)
 		mist.Color = ColorSequence.new(Color3.fromRGB(235, 248, 255))
 		mist.Size = NumberSequence.new({
 			NumberSequenceKeypoint.new(0, 2.4),
-			NumberSequenceKeypoint.new(0.5, 5.0),
-			NumberSequenceKeypoint.new(1, 7.2),
+			NumberSequenceKeypoint.new(0.5, 5.2),
+			NumberSequenceKeypoint.new(1, 7.6),
 		})
 		mist.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.45),
-			NumberSequenceKeypoint.new(0.6, 0.72),
+			NumberSequenceKeypoint.new(0, 0.48),
+			NumberSequenceKeypoint.new(0.6, 0.74),
 			NumberSequenceKeypoint.new(1, 1),
 		})
 		mist.Lifetime = NumberRange.new(1.8, 3.0)
-		mist.Rate = 18
+		mist.Rate = 20
 		mist.Speed = NumberRange.new(6, 12)
 		mist.SpreadAngle = Vector2.new(45, 35)
 		mist.Acceleration = Vector3.new(-2, -14, 0)
 		mist.Parent = strip
 	end
 
-	-- Base plunge foam pool emitter
 	local plunge = makeAnchor(fxFolder, "WaterfallPlungeFoam", Vector3.new(118, 0.8, -10))
 	plunge.Size = Vector3.new(10, 1, 18)
 	local foam = Instance.new("ParticleEmitter")
@@ -100,7 +200,7 @@ local function createWaterfallEffects(fxFolder: Instance)
 		NumberSequenceKeypoint.new(1, 9.5),
 	})
 	foam.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.45),
+		NumberSequenceKeypoint.new(0, 0.48),
 		NumberSequenceKeypoint.new(1, 1),
 	})
 	foam.Lifetime = NumberRange.new(2.2, 3.8)
@@ -109,6 +209,36 @@ local function createWaterfallEffects(fxFolder: Instance)
 	foam.SpreadAngle = Vector2.new(75, 45)
 	foam.EmissionDirection = Enum.NormalId.Top
 	foam.Parent = plunge
+
+	-- Gentle River Gorge mist beneath Solstice Bridge
+	local riverMist = makeAnchor(fxFolder, "RiverBridgeMistAnchor", Vector3.new(0, 0.6, 0))
+	riverMist.Size = Vector3.new(36, 1, 24)
+	local rm = Instance.new("ParticleEmitter")
+	rm.Name = "CanyonSurfaceMist"
+	rm.Color = ColorSequence.new(Color3.fromRGB(230, 242, 250))
+	rm.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 3.0), NumberSequenceKeypoint.new(1, 7.5) })
+	rm.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.88), NumberSequenceKeypoint.new(0.4, 0.78), NumberSequenceKeypoint.new(1, 1) })
+	rm.Lifetime = NumberRange.new(3.5, 6.0)
+	rm.Rate = 8
+	rm.Speed = NumberRange.new(1.5, 3.0)
+	rm.SpreadAngle = Vector2.new(35, 20)
+	rm.EmissionDirection = Enum.NormalId.Top
+	rm.Parent = riverMist
+
+	-- Gentle Golden Cove surf spray along ocean sandbar
+	local surfAnchor = makeAnchor(fxFolder, "GoldenCoveSurfSpray", Vector3.new(-110, 0.5, 56))
+	surfAnchor.Size = Vector3.new(8, 1, 44)
+	local surf = Instance.new("ParticleEmitter")
+	surf.Name = "OceanSurfMist"
+	surf.Color = ColorSequence.new(Color3.fromRGB(244, 248, 252))
+	surf.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.8), NumberSequenceKeypoint.new(1, 4.8) })
+	surf.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.78), NumberSequenceKeypoint.new(1, 1) })
+	surf.Lifetime = NumberRange.new(1.8, 3.2)
+	surf.Rate = 12
+	surf.Speed = NumberRange.new(2, 4.5)
+	surf.SpreadAngle = Vector2.new(30, 15)
+	surf.EmissionDirection = Enum.NormalId.Top
+	surf.Parent = surfAnchor
 end
 
 local function createHotSpringSteam(fxFolder: Instance)
@@ -188,7 +318,7 @@ local function setupCampfires(fxFolder: Instance)
 		light.Shadows = true
 		light.Parent = firePart
 
-		local prompt = makePrompt(firePart, "Relax by Fire", cfDef.name, 10, Enum.KeyCode.F)
+		local prompt = makePrompt(firePart, "Extinguish Fire", cfDef.name, 10, Enum.KeyCode.F)
 		local lit = true
 		prompt.Triggered:Connect(function()
 			lit = not lit
@@ -197,7 +327,6 @@ local function setupCampfires(fxFolder: Instance)
 			light.Enabled = lit
 			prompt.ActionText = if lit then "Extinguish Fire" else "Kindle Fire"
 		end)
-		prompt.ActionText = "Extinguish Fire"
 	end
 end
 
@@ -205,6 +334,7 @@ function WorldBuilder.Setup(onBoatRequested: (Player, string) -> (), onGliderReq
 	local worldFolder = Workspace:FindFirstChild("SolsticeWorld")
 	if worldFolder then
 		upgradeSnowMaterials(worldFolder)
+		snapPropsToTerrain(worldFolder)
 	end
 
 	local fxFolder = Workspace:FindFirstChild("SolsticeDynamicFX")
@@ -214,12 +344,11 @@ function WorldBuilder.Setup(onBoatRequested: (Player, string) -> (), onGliderReq
 		fxFolder.Parent = Workspace
 	end
 
-	createWaterfallEffects(fxFolder)
+	createWaterfallAndShoreFX(fxFolder)
 	createHotSpringSteam(fxFolder)
 	createFireflies(fxFolder)
 	setupCampfires(fxFolder)
 
-	-- Boat Dock Prompts
 	for _, dock in ipairs(WorldLayout.BoatDocks) do
 		local anchor = makeAnchor(fxFolder, dock.id .. "_Prompt", dock.promptPos)
 		local prompt = makePrompt(anchor, "Launch Kayak", dock.name, 15, Enum.KeyCode.E)
@@ -228,7 +357,6 @@ function WorldBuilder.Setup(onBoatRequested: (Player, string) -> (), onGliderReq
 		end)
 	end
 
-	-- Fishing Spot Prompts
 	local fishingRemote = remotesFolder:WaitForChild("FishingAction") :: RemoteEvent
 	for _, spot in ipairs(WorldLayout.FishingSpots) do
 		local anchor = makeAnchor(fxFolder, spot.id .. "_Prompt", spot.position)
@@ -243,14 +371,12 @@ function WorldBuilder.Setup(onBoatRequested: (Player, string) -> (), onGliderReq
 		end)
 	end
 
-	-- Summit Hang-Glider Launch Prompt
 	local gliderAnchor = makeAnchor(fxFolder, "SummitGlider_Prompt", WorldLayout.GliderPad.position)
 	local gliderPrompt = makePrompt(gliderAnchor, "Launch Hang-Glider", WorldLayout.GliderPad.name, 15, Enum.KeyCode.G)
 	gliderPrompt.Triggered:Connect(function(player: Player)
 		onGliderRequested(player)
 	end)
 
-	-- Slow rotating Headland Lighthouse Beacon
 	local lighthouseBeacon = if worldFolder then worldFolder:FindFirstChild("LighthouseBeaconPivot", true) else nil
 	if lighthouseBeacon and lighthouseBeacon:IsA("BasePart") then
 		RunService.Heartbeat:Connect(function(dt: number)
@@ -258,7 +384,6 @@ function WorldBuilder.Setup(onBoatRequested: (Player, string) -> (), onGliderReq
 		end)
 	end
 
-	-- Gentle dusk/night lantern scaling
 	local lanternLights: { PointLight } = {}
 	if worldFolder then
 		for _, inst in ipairs(worldFolder:GetDescendants()) do
@@ -271,7 +396,7 @@ function WorldBuilder.Setup(onBoatRequested: (Player, string) -> (), onGliderReq
 		task.spawn(function()
 			while true do
 				local ct = Lighting.ClockTime
-				local isDim = (ct >= 17.4 or ct <= 6.8)
+				local isDim = (ct >= 17.35 or ct <= 6.8)
 				local targetBright = if isDim then 2.2 else 0.35
 				for _, pl in ipairs(lanternLights) do
 					pl.Brightness = targetBright

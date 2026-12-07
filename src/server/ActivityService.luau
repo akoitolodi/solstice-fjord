@@ -367,24 +367,33 @@ function ActivityService.Init(remotesFolder: Folder)
 		end
 	end)
 
-	-- Clean up when players leave or respawn
+	local lastBoundaryToast: { [Player]: number } = {}
+
 	Players.PlayerRemoving:Connect(function(player: Player)
 		removeKayak(player)
 		fishingState[player] = nil
 		lastTeleport[player] = nil
+		lastBoundaryToast[player] = nil
 	end)
 
+	local function bindCharacter(player: Player, char: Model)
+		char:SetAttribute("SolsticeGliding", false)
+		fishingState[player] = nil
+		local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5) :: Humanoid?
+		if hum then
+			hum.Died:Connect(function()
+				removeGlider(char)
+				fishingState[player] = nil
+			end)
+		end
+	end
+
 	Players.PlayerAdded:Connect(function(player: Player)
+		if player.Character then
+			bindCharacter(player, player.Character)
+		end
 		player.CharacterAdded:Connect(function(char: Model)
-			char:SetAttribute("SolsticeGliding", false)
-			fishingState[player] = nil
-			local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 5) :: Humanoid?
-			if hum then
-				hum.Died:Connect(function()
-					removeGlider(char)
-					fishingState[player] = nil
-				end)
-			end
+			bindCharacter(player, char)
 		end)
 	end)
 
@@ -408,6 +417,56 @@ function ActivityService.Init(remotesFolder: Folder)
 									chime = true,
 								})
 							end
+						end
+					end
+				end
+			end
+		end
+	end)
+
+	-- Soft World Boundary & Void Rescue Loop (every 0.4s)
+	task.spawn(function()
+		while true do
+			task.wait(0.4)
+			local now = os.clock()
+			for _, player in ipairs(Players:GetPlayers()) do
+				local character = player.Character
+				local root = if character then character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+				local hum = if character then character:FindFirstChildOfClass("Humanoid") else nil
+				if root and hum and hum.Health > 0 then
+					local pos = root.Position
+					if pos.Y < -28 then
+						removeGlider(character)
+						removeKayak(player)
+						hum.Sit = false
+						root.AssemblyLinearVelocity = Vector3.zero
+						root.CFrame = CFrame.lookAt(Vector3.new(0, 37, 56), Vector3.new(-16, 36, -12))
+						toastRemote:FireClient(player, {
+							title = "Solstice Bridge",
+							subtitle = "Returned safely to the valley overlook",
+							chime = false,
+						})
+					elseif math.abs(pos.X) > 485 or math.abs(pos.Z) > 485 then
+						local clampedX = math.clamp(pos.X, -460, 460)
+						local clampedZ = math.clamp(pos.Z, -460, 460)
+						local targetY = math.max(pos.Y, 2.0)
+						local safePos = Vector3.new(clampedX, targetY, clampedZ)
+						local turnCF = CFrame.lookAt(safePos, Vector3.new(0, targetY, 0))
+						local kayak = activeKayaks[player]
+						if kayak and kayak.PrimaryPart then
+							kayak.PrimaryPart.AssemblyLinearVelocity = Vector3.zero
+							kayak:PivotTo(CFrame.lookAt(Vector3.new(clampedX, 0.35, clampedZ), Vector3.new(0, 0.35, 0)))
+						else
+							root.AssemblyLinearVelocity = Vector3.zero
+							root.CFrame = turnCF
+						end
+						if not lastBoundaryToast[player] or now - lastBoundaryToast[player] > 4.0 then
+							lastBoundaryToast[player] = now
+							toastRemote:FireClient(player, {
+								title = "Outer Fjord Waters",
+								subtitle = "Gentle currents guide you back toward the bay",
+								chime = false,
+							})
 						end
 					end
 				end

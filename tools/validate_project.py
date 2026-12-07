@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 validate_project.py
-Comprehensive validator for SolsticeFjord.rbxlx, Luau source files, terrain/spatial parity, and Rojo manifest.
+Comprehensive regression-proof validator for SolsticeFjord.rbxlx, Luau contracts,
+upright Cylinder geometry, zero sphere-tree foliage, FillBlock safety, ScrollingFrame ZIndex, and Rojo config.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Set
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 RBXLX_PATH = ROOT_DIR / "SolsticeFjord.rbxlx"
@@ -139,6 +140,7 @@ def validate_rbxlx() -> ET.Element:
 
     part_count = 0
     script_count = 0
+    cylinder_count = 0
     for item in all_items:
         cls = item.attrib.get("class", "")
         props = item.find("Properties")
@@ -152,7 +154,8 @@ def validate_rbxlx() -> ET.Element:
             part_count += 1
             if props.find("./Vector3[@name='Size']") is not None:
                 raise ValidationError(f"{iname}: BasePart uses uppercase 'Size' instead of lowercase 'size'")
-            if props.find("./Vector3[@name='size']") is None:
+            sz_el = props.find("./Vector3[@name='size']")
+            if sz_el is None:
                 raise ValidationError(f"{iname}: missing lowercase <Vector3 name='size'>")
             mat_el = props.find("./token[@name='Material']")
             if mat_el is None or int(mat_el.text or "-1") not in VALID_MATERIALS:
@@ -160,6 +163,17 @@ def validate_rbxlx() -> ET.Element:
             sh_el = props.find("./token[@name='shape']")
             if sh_el is None or int(sh_el.text or "-1") not in {0, 1, 2, 3, 4}:
                 raise ValidationError(f"{iname}: invalid shape token")
+            # Strict Upright Cylinder Regression Gate: Cylinders in Roblox extend along local X (so R10 ~ 1 and size Y == Z)
+            if int(sh_el.text) == 2:
+                cylinder_count += 1
+                cf_el = props.find("./CoordinateFrame[@name='CFrame']")
+                r10 = float(cf_el.find("R10").text or "0")
+                sy = float(sz_el.find("Y").text or "0")
+                sz = float(sz_el.find("Z").text or "0")
+                if abs(r10) < 0.9:
+                    raise ValidationError(f"Cylinder '{iname}' is NOT upright (R10={r10:.3f}, missing rz=pi/2)")
+                if abs(sy - sz) > 0.05:
+                    raise ValidationError(f"Cylinder '{iname}' asymmetric YZ diameter ({sy} vs {sz})")
         elif cls in ("Script", "LocalScript", "ModuleScript"):
             script_count += 1
             src_el = props.find("./ProtectedString[@name='Source']")
@@ -170,7 +184,7 @@ def validate_rbxlx() -> ET.Element:
             if face_el is None or int(face_el.text or "-1") not in {0, 1, 2, 3, 4, 5}:
                 raise ValidationError(f"SpotLight {iname}: invalid NormalId Face token")
 
-    print(f"[PASS] XML schema & enums valid ({len(all_items)} instances, {part_count} BaseParts, {script_count} scripts)")
+    print(f"[PASS] XML schema, enums & {cylinder_count} upright Cylinders valid ({len(all_items)} instances, {part_count} BaseParts, {script_count} scripts)")
     return root
 
 
@@ -298,7 +312,19 @@ def validate_luau_and_contracts(xml_root: ET.Element):
             raise ValidationError(f"{fp.name}: invalid ProximityPrompt property .KeyboardCode")
         if "SetMaterialColor(Enum.Material.Water" in src:
             raise ValidationError(f"{fp.name}: SetMaterialColor cannot be called with Enum.Material.Water")
+        # Check FillBlock sizes never exceed 1024 studs
+        for fb_match in re.finditer(r":FillBlock\([^;]+?Vector3\.new\(\s*([0-9.]+)\s*,\s*([0-9.]+)\s*,\s*([0-9.]+)", src):
+            for dim_s in fb_match.groups():
+                if float(dim_s) > 1024.0:
+                    raise ValidationError(f"{fp.name}: FillBlock dimension {dim_s} exceeds safe limit 1024")
         sources[fp.name] = src
+
+    # Check GlassHUD mobile ZIndex gate
+    hud_src = sources.get("GlassHUD.client.luau", "")
+    if "Enum.ZIndexBehavior.Sibling" not in hud_src:
+        raise ValidationError("GlassHUD.client.luau must set ZIndexBehavior = Enum.ZIndexBehavior.Sibling")
+    if "sheetBody.ZIndex = 16" not in hud_src or "btn.ZIndex = z or 10" not in hud_src:
+        raise ValidationError("GlassHUD.client.luau must enforce high button ZIndex over ScrollingFrame")
 
     rep_storage = xml_root.find("./Item[@class='ReplicatedStorage']")
     if rep_storage is None:
@@ -326,7 +352,7 @@ def validate_luau_and_contracts(xml_root: ET.Element):
             if mname not in shared_mods:
                 raise ValidationError(f"{fname}: unknown shared module '{mname}'")
 
-    print(f"[PASS] Luau syntax & cross-script contracts valid ({len(luau_files)} files, {len(cfg_remotes)} Remotes)")
+    print(f"[PASS] Luau syntax, FillBlock safety, mobile ZIndex & contracts valid ({len(luau_files)} files, {len(cfg_remotes)} Remotes)")
 
 
 def validate_spatial_and_terrain(xml_root: ET.Element):
@@ -344,7 +370,15 @@ def validate_spatial_and_terrain(xml_root: ET.Element):
     if spawn is None or spawn.attrib.get("class") != "SpawnLocation":
         raise ValidationError("Missing FjordSpawn SpawnLocation in SolsticeRiverBridge")
 
-    # Verify TerrainMath plateaus hit expected elevations within 0.6 studs
+    # Zero Sphere-Tree & Ball-Rock Gate in Nature
+    nature = find_child_by_name(world, "Nature")
+    if nature is None:
+        raise ValidationError("SolsticeWorld missing Nature model")
+    for p in nature.findall(".//Item[@class='Part']"):
+        sh = p.find("./Properties/token[@name='shape']")
+        if sh is not None and int(sh.text or "-1") == 0:
+            raise ValidationError(f"Forbidden sphere shape='Ball' in Nature/{get_item_name(p)}")
+
     expected_heights = [
         ("SouthBridgehead", 0.0, 58.0, 32.0),
         ("NorthBridgehead", 0.0, -58.0, 32.0),
@@ -362,28 +396,24 @@ def validate_spatial_and_terrain(xml_root: ET.Element):
         if abs(actual - target_y) > 0.6:
             raise ValidationError(f"Plateau {pname} height drift: {actual:.2f} vs {target_y:.2f}")
 
-    # Verify Lighthouse beacon has SpotLights and non-occluding glass
     lh = find_child_by_name(world, "HeadlandLighthouse")
     if lh is None or find_child_by_name(lh, "LighthouseBeaconPivot") is None:
         raise ValidationError("HeadlandLighthouse missing LighthouseBeaconPivot")
 
-    # Verify nature trees stay clear of bridge & plateaus
-    nature = find_child_by_name(world, "Nature")
-    if nature is None:
-        raise ValidationError("SolsticeWorld missing Nature model")
     tree_count = 0
     for item in nature.findall("./Item"):
-        if get_item_name(item).startswith("FjordPine_"):
+        iname = get_item_name(item)
+        if iname.startswith("FjordPine_") or iname.startswith("FjordDeciduous_"):
             tree_count += 1
             trunk = find_child_by_name(item, "Trunk")
             if trunk is None:
-                raise ValidationError(f"{get_item_name(item)} missing Trunk")
+                raise ValidationError(f"{iname} missing Trunk")
             tcf = trunk.find("./Properties/CoordinateFrame[@name='CFrame']")
             tx, tz = float(tcf.find("X").text), float(tcf.find("Z").text)
             if abs(tx) < 15.0 and abs(tz) < 70.0:
                 raise ValidationError(f"Tree overlaps bridge corridor at ({tx:.1f}, {tz:.1f})")
 
-    print(f"[PASS] Terrain & spatial geometry valid (Spawn on Bridgehead, 8 plateau heights verified, {tree_count} clear trees)")
+    print(f"[PASS] Terrain & spatial geometry valid (Spawn on Bridgehead, 10 plateaus verified, {tree_count} multi-bough clear trees, 0 spheres)")
 
 
 def validate_rojo():
