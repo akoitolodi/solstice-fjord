@@ -355,9 +355,9 @@ local function computeWaterTuning(pos: Vector3)
 	local s = wSpring / sumW
 
 	local col = Color3.new(
-		(14 * o + 24 * r + 18 * l + 52 * s) / 255,
-		(72 * o + 136 * r + 128 * l + 168 * s) / 255,
-		(114 * o + 150 * r + 102 * l + 194 * s) / 255
+		(22 * o + 24 * r + 18 * l + 48 * s) / 255,
+		(82 * o + 124 * r + 116 * l + 154 * s) / 255,
+		(102 * o + 136 * r + 98 * l + 180 * s) / 255
 	)
 	local trans = 0.24 * o + 0.42 * r + 0.34 * l + 0.38 * s
 	local waveSz = 0.34 * o + 0.18 * r + 0.14 * l + 0.08 * s
@@ -403,10 +403,10 @@ local function sampleCycleTarget(ct: number): GameConfig.AtmosphereDef
 		return blendPresets(night, dawn, (ct - 5.5) / 2.5)
 	elseif ct >= 8.0 and ct < 13.5 then
 		return blendPresets(dawn, day, (ct - 8.0) / 5.5)
-	elseif ct >= 13.5 and ct < 17.42 then
-		return blendPresets(day, sunset, (ct - 13.5) / 3.92)
-	elseif ct >= 17.42 and ct < 18.35 then
-		return blendPresets(sunset, dusk, (ct - 17.42) / 0.93)
+	elseif ct >= 13.5 and ct < 17.30 then
+		return blendPresets(day, sunset, (ct - 13.5) / 3.80)
+	elseif ct >= 17.30 and ct < 18.35 then
+		return blendPresets(sunset, dusk, (ct - 17.30) / 1.05)
 	elseif ct >= 18.35 and ct < 20.2 then
 		return blendPresets(dusk, night, (ct - 18.35) / 1.85)
 	else
@@ -454,10 +454,12 @@ local function applySeasonWorld(s: GameConfig.SeasonDef)
 		terrain:SetMaterialColor(Enum.Material.Grass, s.grass)
 		terrain:SetMaterialColor(Enum.Material.LeafyGrass, s.leafyGrass)
 		terrain:SetMaterialColor(Enum.Material.Ground, s.ground)
+		terrain:SetMaterialColor(Enum.Material.Mud, Color3.fromRGB(92, 76, 56))
 		terrain:SetMaterialColor(Enum.Material.Pebble, s.pebble)
 		terrain:SetMaterialColor(Enum.Material.Sand, s.sand)
 		terrain:SetMaterialColor(Enum.Material.Rock, s.rock)
 		terrain:SetMaterialColor(Enum.Material.Slate, s.slate)
+		terrain:SetMaterialColor(Enum.Material.Snow, Color3.fromRGB(238, 238, 234))
 	end)
 
 	if #foliageList == 0 then
@@ -627,16 +629,12 @@ RunService.RenderStepped:Connect(function(dt: number)
 	end
 
 	pcall(function()
-		local clockDiff = targetClock - Lighting.ClockTime
-		if math.abs(clockDiff) > 12 then
-			Lighting.ClockTime = targetClock
-		else
-			Lighting.ClockTime = numLerp(Lighting.ClockTime, targetClock, math.clamp(dt * 3.0, 0.02, 0.3))
-		end
+		local clockDiff = ((targetClock - Lighting.ClockTime + 12) % 24) - 12
+		Lighting.ClockTime = (Lighting.ClockTime + clockDiff * math.clamp(dt * 3.0, 0.02, 0.25)) % 24
 
 		Lighting.GeographicLatitude = numLerp(Lighting.GeographicLatitude, target.geographicLatitude, alpha)
-		Lighting.Brightness = numLerp(Lighting.Brightness, math.max(0.65, target.brightness + areaMood.brightDelta), alpha)
-		Lighting.ExposureCompensation = numLerp(Lighting.ExposureCompensation, math.clamp(target.exposure + areaMood.expDelta, -0.08, 0.36), alpha)
+		Lighting.Brightness = numLerp(Lighting.Brightness, math.max(0.55, target.brightness + areaMood.brightDelta), alpha)
+		Lighting.ExposureCompensation = numLerp(Lighting.ExposureCompensation, math.clamp(target.exposure + areaMood.expDelta, -0.10, 0.65), alpha)
 		Lighting.Ambient = colorLerp(Lighting.Ambient, target.ambient, alpha)
 		Lighting.OutdoorAmbient = colorLerp(Lighting.OutdoorAmbient, target.outdoorAmbient, alpha)
 		Lighting.ColorShift_Top = colorLerp(Lighting.ColorShift_Top, target.colorShiftTop, alpha)

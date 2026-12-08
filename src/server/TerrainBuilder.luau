@@ -19,22 +19,23 @@ local function configurePalette(terrain: Terrain)
 	pcall(function()
 		terrain.Decoration = true
 		terrain.GrassLength = 0.78
-		terrain.WaterColor = Color3.fromRGB(16, 96, 120)
-		terrain.WaterReflectance = 1.0
-		terrain.WaterTransparency = 0.22
+		terrain.WaterColor = Color3.fromRGB(24, 92, 110)
+		terrain.WaterReflectance = 0.90
+		terrain.WaterTransparency = 0.24
 		terrain.WaterWaveSize = 0.30
 		terrain.WaterWaveSpeed = 11
 
-		terrain:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(64, 118, 58))
-		terrain:SetMaterialColor(Enum.Material.LeafyGrass, Color3.fromRGB(52, 98, 50))
-		terrain:SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(112, 90, 66))
-		terrain:SetMaterialColor(Enum.Material.Pebble, Color3.fromRGB(152, 136, 114))
-		terrain:SetMaterialColor(Enum.Material.Sand, Color3.fromRGB(222, 198, 160))
-		terrain:SetMaterialColor(Enum.Material.Rock, Color3.fromRGB(108, 112, 118))
-		terrain:SetMaterialColor(Enum.Material.Slate, Color3.fromRGB(82, 88, 98))
+		terrain:SetMaterialColor(Enum.Material.Grass, Color3.fromRGB(92, 114, 68))
+		terrain:SetMaterialColor(Enum.Material.LeafyGrass, Color3.fromRGB(74, 96, 58))
+		terrain:SetMaterialColor(Enum.Material.Ground, Color3.fromRGB(116, 96, 74))
+		terrain:SetMaterialColor(Enum.Material.Mud, Color3.fromRGB(92, 76, 56))
+		terrain:SetMaterialColor(Enum.Material.Pebble, Color3.fromRGB(152, 140, 122))
+		terrain:SetMaterialColor(Enum.Material.Sand, Color3.fromRGB(214, 194, 162))
+		terrain:SetMaterialColor(Enum.Material.Rock, Color3.fromRGB(110, 112, 116))
+		terrain:SetMaterialColor(Enum.Material.Slate, Color3.fromRGB(84, 88, 96))
 		terrain:SetMaterialColor(Enum.Material.Basalt, Color3.fromRGB(54, 58, 66))
-		terrain:SetMaterialColor(Enum.Material.Snow, Color3.fromRGB(242, 248, 255))
-		terrain:SetMaterialColor(Enum.Material.Glacier, Color3.fromRGB(194, 232, 248))
+		terrain:SetMaterialColor(Enum.Material.Snow, Color3.fromRGB(238, 238, 234))
+		terrain:SetMaterialColor(Enum.Material.Glacier, Color3.fromRGB(196, 224, 236))
 	end)
 end
 
