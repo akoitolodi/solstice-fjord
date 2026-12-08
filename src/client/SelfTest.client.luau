@@ -459,7 +459,15 @@ local function runFullAudit(): { TestResult }
 		waitFrames(1)
 	end
 
-	-- 6. Finds (Journal) Tab
+	-- 6. Journal Tab (Overview, Viewpoints, Fish, Postcards, CozyKit)
+	controls.SelectJournalTab("Overview")
+	waitFrames(2)
+	checkRegisteredButton("Journal_Overview")
+	controls.SelectJournalTab("Overview")
+	waitFrames(1)
+	checkRegisteredButton("Aurora_Toggle")
+	checkRegisteredButton("Overview_VisitSummit")
+
 	controls.SelectJournalTab("Viewpoints")
 	waitFrames(2)
 	checkRegisteredButton("Journal_Viewpoints")
@@ -470,7 +478,34 @@ local function runFullAudit(): { TestResult }
 		controls.SelectJournalTab("Viewpoints")
 		waitFrames(1)
 	end
+
+	controls.SelectJournalTab("Fish")
+	waitFrames(2)
 	checkRegisteredButton("Journal_Fish")
+
+	controls.SelectJournalTab("Postcards")
+	waitFrames(2)
+	checkRegisteredButton("Journal_Postcards")
+	controls.SelectJournalTab("Postcards")
+	waitFrames(1)
+	for _, lm in ipairs(WorldLayout.Landmarks) do
+		checkRegisteredButton("Postcard_Go_" .. lm.id)
+		controls.SelectJournalTab("Postcards")
+		waitFrames(1)
+	end
+
+	controls.SelectJournalTab("CozyKit")
+	waitFrames(2)
+	checkRegisteredButton("Journal_CozyKit")
+	controls.SelectJournalTab("CozyKit")
+	waitFrames(2)
+	checkRegisteredButton("Cabin_GoCamp")
+	checkRegisteredButton("Cabin_Decor_Rug")
+	checkRegisteredButton("Cabin_Decor_FishTank")
+	checkRegisteredButton("CozyKit_Holdable_TeaCup")
+	checkRegisteredButton("CozyKit_Rod_CedarClassic")
+	checkRegisteredButton("CozyKit_Kayak_WarmCedar")
+	checkRegisteredButton("CozyKit_Emote_Wave")
 
 	-- 7. Audio & Graphics Tab
 	controls.SelectTab("Audio")
@@ -582,7 +617,7 @@ local function runFullAudit(): { TestResult }
 	end
 
 	-- 12. Client Module Liveness & Live Button Effect Verification
-	for _, modName in ipairs({ "GlassHUD", "AtmosphereClient", "AmbientAudio", "AmbientLife", "CameraAndPhoto", "TraversalClient", "FishingClient" }) do
+	for _, modName in ipairs({ "GlassHUD", "AtmosphereClient", "AmbientAudio", "AmbientLife", "CameraAndPhoto", "TraversalClient", "FishingClient", "CosmeticsAndCabin" }) do
 		if InteractionRegistry.ClientModules[modName] == true then
 			record(true, "ClientModule_" .. modName, "Initialized & running")
 		else

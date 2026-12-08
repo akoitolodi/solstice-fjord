@@ -307,6 +307,7 @@ end
 -- =====================================================================
 local sitSeat: Seat? = nil
 local emoteFxFolder: Folder? = nil
+local activeEmoteEmitter: ParticleEmitter? = nil
 local activeEmoteEndAt = 0
 
 local function stopEmotes()
@@ -315,6 +316,12 @@ local function stopEmotes()
 			sitSeat:Destroy()
 		end
 		sitSeat = nil
+	end
+	if activeEmoteEmitter then
+		if activeEmoteEmitter.Parent then
+			activeEmoteEmitter:Destroy()
+		end
+		activeEmoteEmitter = nil
 	end
 	if emoteFxFolder then
 		emoteFxFolder:Destroy()
@@ -369,6 +376,7 @@ local function playCozyEmote(emoteId: string)
 	local head = char:FindFirstChild("Head")
 	local anchorPart = if head and head:IsA("BasePart") then head else root
 	local pe = Instance.new("ParticleEmitter")
+	activeEmoteEmitter = pe
 	pe.LightEmission = 0.9
 	pe.Lifetime = NumberRange.new(1.2, 2.2)
 	pe.Rate = if isSmoothTier then 5 else 12

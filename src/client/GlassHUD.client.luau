@@ -21,6 +21,7 @@ local GameConfig = require(Modules:WaitForChild("GameConfig"))
 local WorldLayout = require(Modules:WaitForChild("WorldLayout"))
 local TerrainMath = require(Modules:WaitForChild("TerrainMath"))
 local FishCatalog = require(Modules:WaitForChild("FishCatalog"))
+local RewardCatalog = require(Modules:WaitForChild("RewardCatalog"))
 local IconCatalog = require(Modules:WaitForChild("IconCatalog"))
 local InteractionRegistry = require(Modules:WaitForChild("InteractionRegistry"))
 
@@ -29,12 +30,14 @@ local dataSyncRemote = Remotes:WaitForChild("DataSync") :: RemoteEvent
 local prefRemote = Remotes:WaitForChild("PreferenceUpdate") :: RemoteEvent
 local fastTravelRemote = Remotes:WaitForChild("FastTravelRequest") :: RemoteEvent
 local toastRemote = Remotes:WaitForChild("WorldToast") :: RemoteEvent
+local progressionRemote = Remotes:WaitForChild("ProgressionAction") :: RemoteEvent
 local clientBus = InteractionRegistry.WaitForChildSafe(ReplicatedStorage, "ClientBus", 15) :: BindableEvent
 
 InteractionRegistry.RegisterClientRemote(dataSyncRemote, "GlassHUD")
 InteractionRegistry.RegisterClientRemote(prefRemote, "GlassHUD")
 InteractionRegistry.RegisterClientRemote(fastTravelRemote, "GlassHUD")
 InteractionRegistry.RegisterClientRemote(toastRemote, "GlassHUD")
+InteractionRegistry.RegisterClientRemote(progressionRemote, "GlassHUD")
 
 -- DESIGN.md Warm Storybook Palette (zero pure black, zero pure white)
 local PALETTE = {
@@ -58,9 +61,27 @@ local PALETTE = {
 }
 
 local currentProfile = {
+	schemaVersion = 2,
+	coins = 0,
 	discoveries = {} :: { [string]: boolean },
 	fishLog = {} :: { [string]: { count: number, bestKg: number } },
 	totalCatches = 0,
+	postcards = {} :: { [string]: boolean },
+	unlocks = {
+		CedarClassic = true,
+		WarmCedar = true,
+	} :: { [string]: boolean },
+	cabinDecor = {} :: { [string]: boolean },
+	equipped = {
+		holdable = "",
+		rod = "CedarClassic",
+		kayak = "WarmCedar",
+	},
+	firstActivities = {} :: { [string]: boolean },
+	dailyDay = 0,
+	dailyCompleted = {} :: { [string]: boolean },
+	auroraUnlocked = false,
+	auroraPreview = false,
 	preferences = {
 		atmosphere = "GoldenSunset",
 		season = "Summer",
@@ -89,7 +110,7 @@ local traversalCtx = "None"
 local fishingCtx = "Idle"
 local sheetOpen = false
 local activeTab: "Seasons" | "Sky" | "Travel" | "Journal" | "Audio" = "Seasons"
-local activeJournalTab: "Viewpoints" | "Fish" = "Viewpoints"
+local activeJournalTab: "Overview" | "Viewpoints" | "Fish" | "Postcards" | "CozyKit" = "Overview"
 local currentBiome = ""
 local currentSeasonLabel = "Summer"
 local lastBiomeChangeTime = os.clock()
@@ -339,7 +360,7 @@ task.spawn(function()
 	while Workspace:GetAttribute("WorldReady") ~= true and os.clock() - started < 6.0 do
 		task.wait(0.15)
 	end
-	wStatus.Text = "Welcome to the bridge overlook · v2.2"
+	wStatus.Text = "Welcome to the bridge overlook · v3.0"
 	task.wait(0.25)
 	clientBus:Fire({ type = "StartArrivalGlide" })
 	TweenService:Create(welcomeShadow, TweenInfo.new(0.55, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
@@ -645,7 +666,7 @@ local tabOrder: { { id: "Seasons" | "Sky" | "Travel" | "Journal" | "Audio", labe
 	{ id = "Seasons", label = "Seasons", icon = "TabSeasons" },
 	{ id = "Sky", label = "Sky", icon = "TabSky" },
 	{ id = "Travel", label = "Travel", icon = "TabTravel" },
-	{ id = "Journal", label = "Finds", icon = "TabFinds" },
+	{ id = "Journal", label = "Journal", icon = "TabFinds" },
 	{ id = "Audio", label = "Audio", icon = "TabAudio" },
 }
 local tabButtons: { [string]: TextButton } = {}
@@ -801,6 +822,501 @@ local function doFastTravel(landmarkId: string)
 			end)
 		end)
 	end)
+end
+
+local function fireProgression(payload: { [string]: any })
+	if InteractionRegistry.TestMode then
+		return
+	end
+	progressionRemote:FireServer(payload)
+end
+
+local JournalViews = {}
+
+function JournalViews.MakeProgressBar(
+	parent: Instance,
+	yPx: number,
+	labelStr: string,
+	cur: number,
+	total: number,
+	fillCol: Color3
+)
+	local lbl = makeLabel(parent, labelStr, 11, true, PALETTE.INK, 18)
+	lbl.Size = UDim2.new(0.62, 0, 0, 14)
+	lbl.Position = UDim2.fromOffset(14, yPx)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+	local countLbl = makeLabel(parent, string.format("%d / %d", cur, total), 11, true, PALETTE.MUTED, 18)
+	countLbl.Size = UDim2.new(0.32, 0, 0, 14)
+	countLbl.Position = UDim2.new(1, -14, 0, yPx)
+	countLbl.AnchorPoint = Vector2.new(1, 0)
+	countLbl.TextXAlignment = Enum.TextXAlignment.Right
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(1, -28, 0, 6)
+	track.Position = UDim2.fromOffset(14, yPx + 15)
+	track.BackgroundColor3 = PALETTE.CREAM_SOFT
+	track.BackgroundTransparency = 0.08
+	track.BorderSizePixel = 0
+	track.Active = false
+	track.ZIndex = 18
+	addCorner(track, 99)
+	track.Parent = parent
+
+	local ratio = math.clamp(if total > 0 then cur / total else 0, 0, 1)
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(ratio, 1)
+	fill.BackgroundColor3 = fillCol
+	fill.BorderSizePixel = 0
+	fill.Active = false
+	fill.ZIndex = 19
+	addCorner(fill, 99)
+	fill.Parent = track
+end
+
+function JournalViews.RenderOverview(
+	parent: ScrollingFrame,
+	profile: any,
+	discCount: number,
+	speciesCount: number,
+	postcardCount: number,
+	decorCount: number
+)
+	local coins = tonumber(profile.coins) or 0
+	local auroraUnlocked = profile.auroraUnlocked == true
+	local previewOn = (profile.auroraPreview == true)
+
+	local sumCard = Instance.new("Frame")
+	sumCard.Name = "JournalSummaryCard"
+	sumCard.Size = UDim2.new(1, 0, 0, 152)
+	sumCard.BackgroundColor3 = PALETTE.CARD
+	sumCard.BackgroundTransparency = 0.04
+	sumCard.Active = false
+	sumCard.LayoutOrder = 2
+	sumCard.ZIndex = 17
+	addCorner(sumCard, 16)
+	addStroke(sumCard, 0.25, PALETTE.AMBER, 1.2)
+	sumCard.Parent = parent
+
+	local coinBadge = Instance.new("Frame")
+	coinBadge.Size = UDim2.fromOffset(28, 28)
+	coinBadge.Position = UDim2.fromOffset(12, 10)
+	coinBadge.BackgroundColor3 = PALETTE.CREAM_SOFT
+	coinBadge.BorderSizePixel = 0
+	coinBadge.Active = false
+	coinBadge.ZIndex = 18
+	addCorner(coinBadge, 99)
+	coinBadge.Parent = sumCard
+	IconCatalog.AttachIcon(coinBadge, "Coin", 15, PALETTE.AMBER, 19)
+
+	local coinLbl = makeLabel(sumCard, string.format("%d Solstice Coins", coins), 14, true, PALETTE.INK, 18)
+	coinLbl.Size = UDim2.new(1, -60, 0, 18)
+	coinLbl.Position = UDim2.fromOffset(48, 8)
+	coinLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+	local subLbl = makeLabel(sumCard, "Zero pressure · Explore trails, fish, or snap landmarks", 10, false, PALETTE.MUTED, 18)
+	subLbl.Size = UDim2.new(1, -60, 0, 14)
+	subLbl.Position = UDim2.fromOffset(48, 26)
+	subLbl.TextXAlignment = Enum.TextXAlignment.Left
+	subLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+	JournalViews.MakeProgressBar(sumCard, 48, "Viewpoints", discCount, 8, PALETTE.AMBER)
+	JournalViews.MakeProgressBar(sumCard, 73, "Fish Species", speciesCount, 12, PALETTE.TEAL)
+	JournalViews.MakeProgressBar(sumCard, 98, "Landmark Postcards", postcardCount, 8, PALETTE.CORAL)
+	JournalViews.MakeProgressBar(sumCard, 123, "Pine Cabin Decor", decorCount, 6, PALETTE.SAGE)
+
+	local aurCard = Instance.new("Frame")
+	aurCard.Name = "AuroraFinaleCard"
+	aurCard.Size = UDim2.new(1, 0, 0, 98)
+	aurCard.BackgroundColor3 = if auroraUnlocked then PALETTE.CARD else PALETTE.CREAM_SOFT
+	aurCard.BackgroundTransparency = if auroraUnlocked then 0.04 else 0.14
+	aurCard.Active = false
+	aurCard.LayoutOrder = 3
+	aurCard.ZIndex = 17
+	addCorner(aurCard, 16)
+	addStroke(aurCard, 0.28, if auroraUnlocked then PALETTE.MINT else PALETTE.BORDER, 1.2)
+	aurCard.Parent = parent
+
+	IconCatalog.AttachIcon(aurCard, "Aurora", 18, if auroraUnlocked then PALETTE.TEAL else PALETTE.MUTED, 18, Vector2.new(0, 0.5), UDim2.new(0, 12, 0, 22))
+	local aurTitle = makeLabel(
+		aurCard,
+		if auroraUnlocked then "Northern Lights · Glacier Summit Finale" else "Glacier Summit Aurora Finale",
+		13,
+		true,
+		if auroraUnlocked then PALETTE.TEAL else PALETTE.INK,
+		18
+	)
+	aurTitle.Size = UDim2.new(1, -48, 0, 18)
+	aurTitle.Position = UDim2.fromOffset(36, 10)
+	aurTitle.TextXAlignment = Enum.TextXAlignment.Left
+	aurTitle.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local aurDesc = makeLabel(
+		aurCard,
+		if auroraUnlocked
+			then "Shining ribbons now crown Glacier Summit in evening & night skies."
+			else "Fill all four Journal tracks above to awaken Aurora ribbons on Glacier Summit.",
+		11,
+		false,
+		PALETTE.MUTED,
+		18
+	)
+	aurDesc.Size = UDim2.new(1, -24, 0, 28)
+	aurDesc.Position = UDim2.fromOffset(12, 30)
+	aurDesc.TextWrapped = true
+	aurDesc.TextXAlignment = Enum.TextXAlignment.Left
+
+	local auroraBtn = makeButton(
+		aurCard,
+		if auroraUnlocked then (if previewOn then "Aurora: All Skies" else "Aurora: Night Sky") else "Summit Check",
+		if auroraUnlocked and previewOn then PALETTE.MINT else PALETTE.CREAM,
+		0.04,
+		12,
+		22
+	)
+	auroraBtn.Size = UDim2.new(0.47, -14, 0, 30)
+	auroraBtn.Position = UDim2.fromOffset(12, 60)
+	auroraBtn.TextSize = 11
+	auroraBtn.TextColor3 = PALETTE.INK
+	bindButton("Aurora_Toggle", auroraBtn, "Sheet", "Journal", "Overview", function()
+		clientBus:Fire({ type = "PlayUiTap" })
+		if InteractionRegistry.TestMode then
+			return
+		end
+		if profile.auroraUnlocked == true then
+			fireProgression({ action = "SetAuroraPreview", enabled = not previewOn })
+		else
+			showToast("Aurora Finale", "Complete 8 Viewpoints, 12 Fish, 8 Postcards & 6 Cabin pieces!")
+		end
+	end)
+
+	local summitBtn = makeButton(aurCard, "Visit Summit", PALETTE.AMBER, 0.04, 12, 22)
+	summitBtn.Size = UDim2.new(0.47, -14, 0, 30)
+	summitBtn.Position = UDim2.new(0.51, 2, 0, 60)
+	summitBtn.TextSize = 11
+	summitBtn.TextColor3 = PALETTE.CREAM_TEXT
+	bindButton("Overview_VisitSummit", summitBtn, "Sheet", "Journal", "Overview", function()
+		clientBus:Fire({ type = "PlayUiTap" })
+		doFastTravel("summit")
+	end)
+
+	local dHead = makeLabel(parent, "TODAY'S GENTLE SUGGESTIONS · NO TIMERS", 11, true, PALETTE.TEAL, 18)
+	dHead.Size = UDim2.new(1, 0, 0, 16)
+	dHead.TextXAlignment = Enum.TextXAlignment.Left
+	dHead.LayoutOrder = 4
+
+	local dayKey = if type(profile.dailyDay) == "number" and profile.dailyDay > 0 then profile.dailyDay else RewardCatalog.GetTodayKey()
+	local dailyDone = if type(profile.dailyCompleted) == "table" then profile.dailyCompleted else {}
+	local suggestions = RewardCatalog.GetDailySuggestions(dayKey)
+	for sIdx, sug in ipairs(suggestions) do
+		local done = dailyDone[sug.id] == true
+		local dCard = Instance.new("Frame")
+		dCard.Name = "DailyCard_" .. sug.id
+		dCard.Size = UDim2.new(1, 0, 0, 46)
+		dCard.BackgroundColor3 = if done then PALETTE.CARD else PALETTE.CREAM_SOFT
+		dCard.BackgroundTransparency = if done then 0.04 else 0.14
+		dCard.Active = false
+		dCard.LayoutOrder = 4 + sIdx
+		dCard.ZIndex = 17
+		addCorner(dCard, 14)
+		addStroke(dCard, 0.28, if done then PALETTE.SAGE else PALETTE.BORDER, 1.0)
+		dCard.Parent = parent
+
+		IconCatalog.AttachIcon(dCard, "Gift", 15, if done then PALETTE.SAGE else PALETTE.CORAL, 18, Vector2.new(0, 0.5), UDim2.new(0, 12, 0.5, 0))
+		local tLbl = makeLabel(dCard, sug.title, 12, true, PALETTE.INK, 18)
+		tLbl.Size = UDim2.new(1, -124, 0, 18)
+		tLbl.Position = UDim2.fromOffset(36, 14)
+		tLbl.TextXAlignment = Enum.TextXAlignment.Left
+		tLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+		local chip = Instance.new("Frame")
+		chip.Size = UDim2.fromOffset(76, 26)
+		chip.AnchorPoint = Vector2.new(1, 0.5)
+		chip.Position = UDim2.new(1, -10, 0.5, 0)
+		chip.BackgroundColor3 = if done then PALETTE.MINT else PALETTE.CREAM
+		chip.BorderSizePixel = 0
+		chip.Active = false
+		chip.ZIndex = 18
+		addCorner(chip, 99)
+		chip.Parent = dCard
+		local cLbl = makeLabel(chip, if done then "Done ✓" else string.format("+%d Coins", sug.reward), 10, true, PALETTE.INK, 19)
+		cLbl.Size = UDim2.fromScale(1, 1)
+	end
+end
+
+function JournalViews.RenderPostcards(parent: ScrollingFrame, profile: any)
+	local postcards = if type(profile.postcards) == "table" then profile.postcards else {}
+
+	local tip = Instance.new("Frame")
+	tip.Name = "PostcardTipCard"
+	tip.Size = UDim2.new(1, 0, 0, 50)
+	tip.BackgroundColor3 = PALETTE.CARD
+	tip.BackgroundTransparency = 0.04
+	tip.Active = false
+	tip.LayoutOrder = 2
+	tip.ZIndex = 17
+	addCorner(tip, 14)
+	addStroke(tip, 0.26, PALETTE.CORAL, 1.1)
+	tip.Parent = parent
+	IconCatalog.AttachIcon(tip, "Postcard", 16, PALETTE.CORAL, 18, Vector2.new(0, 0.5), UDim2.new(0, 12, 0.5, 0))
+	local tipLbl = makeLabel(tip, "Open Camera near any landmark (<= 85 studs) & tap Snap to collect its postcard (+20 Coins).", 11, false, PALETTE.INK, 18)
+	tipLbl.Size = UDim2.new(1, -48, 1, -8)
+	tipLbl.Position = UDim2.fromOffset(36, 4)
+	tipLbl.TextWrapped = true
+	tipLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+	for pIdx, lm in ipairs(WorldLayout.Landmarks) do
+		local got = postcards[lm.id] == true
+		local card = Instance.new("Frame")
+		card.Name = "PostcardCard_" .. lm.id
+		card.Size = UDim2.new(1, 0, 0, 62)
+		card.BackgroundColor3 = if got then PALETTE.CARD else PALETTE.CREAM_SOFT
+		card.BackgroundTransparency = if got then 0.04 else 0.16
+		card.Active = false
+		card.LayoutOrder = pIdx + 2
+		card.ZIndex = 17
+		addCorner(card, 16)
+		addStroke(card, if got then 0.24 else 0.44, if got then PALETTE.CORAL else PALETTE.BORDER, 1.1)
+		card.Parent = parent
+
+		IconCatalog.AttachIcon(card, "Postcard", 16, if got then PALETTE.CORAL else PALETTE.MUTED, 18, Vector2.new(0, 0.5), UDim2.new(0, 12, 0.5, 0))
+		local pTitle = makeLabel(card, lm.name, 13, true, if got then PALETTE.CORAL else PALETTE.INK, 18)
+		pTitle.Size = UDim2.new(1, -110, 0, 18)
+		pTitle.Position = UDim2.fromOffset(36, 10)
+		pTitle.TextXAlignment = Enum.TextXAlignment.Left
+		pTitle.TextTruncate = Enum.TextTruncate.AtEnd
+
+		local pSub = makeLabel(
+			card,
+			if got then "Postcard Collected ✓" else "Frame view & Snap within 85 studs",
+			11,
+			false,
+			if got then PALETTE.SAGE else PALETTE.MUTED,
+			18
+		)
+		pSub.Size = UDim2.new(1, -110, 0, 18)
+		pSub.Position = UDim2.fromOffset(36, 31)
+		pSub.TextXAlignment = Enum.TextXAlignment.Left
+		pSub.TextTruncate = Enum.TextTruncate.AtEnd
+
+		local goBtn = makeButton(card, "Go", PALETTE.CREAM, 0.04, 14, 22)
+		goBtn.Size = UDim2.fromOffset(56, 36)
+		goBtn.Position = UDim2.new(1, -66, 0.5, -18)
+		goBtn.TextColor3 = PALETTE.INK
+		bindButton("Postcard_Go_" .. lm.id, goBtn, "Sheet", "Journal", "Postcards", function()
+			clientBus:Fire({ type = "PlayUiTap" })
+			doFastTravel(lm.id)
+		end)
+	end
+end
+
+function JournalViews.RenderCozyKit(parent: ScrollingFrame, profile: any)
+	local coins = tonumber(profile.coins) or 0
+	local unlocks = if type(profile.unlocks) == "table" then profile.unlocks else {}
+	local cabinDecor = if type(profile.cabinDecor) == "table" then profile.cabinDecor else {}
+	local equipped = if type(profile.equipped) == "table" then profile.equipped else {}
+	local order = 2
+
+	local topCard = Instance.new("Frame")
+	topCard.Name = "CozyKitHeaderCard"
+	topCard.Size = UDim2.new(1, 0, 0, 56)
+	topCard.BackgroundColor3 = PALETTE.CARD
+	topCard.BackgroundTransparency = 0.04
+	topCard.Active = false
+	topCard.LayoutOrder = order
+	topCard.ZIndex = 17
+	addCorner(topCard, 16)
+	addStroke(topCard, 0.26, PALETTE.AMBER, 1.1)
+	topCard.Parent = parent
+
+	IconCatalog.AttachIcon(topCard, "Coin", 16, PALETTE.AMBER, 18, Vector2.new(0, 0.5), UDim2.new(0, 12, 0.5, 0))
+	local bal = makeLabel(topCard, string.format("%d Coins Available", coins), 13, true, PALETTE.INK, 18)
+	bal.Size = UDim2.new(1, -138, 0, 18)
+	bal.Position = UDim2.fromOffset(36, 9)
+	bal.TextXAlignment = Enum.TextXAlignment.Left
+
+	local hint = makeLabel(topCard, "Decorate Pine Cabin & equip cozy gear", 11, false, PALETTE.MUTED, 18)
+	hint.Size = UDim2.new(1, -138, 0, 16)
+	hint.Position = UDim2.fromOffset(36, 29)
+	hint.TextXAlignment = Enum.TextXAlignment.Left
+	hint.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local campBtn = makeButton(topCard, "Pine Cabin", PALETTE.AMBER, 0.04, 14, 22)
+	campBtn.Size = UDim2.fromOffset(88, 36)
+	campBtn.Position = UDim2.new(1, -98, 0.5, -18)
+	campBtn.TextSize = 11
+	campBtn.TextColor3 = PALETTE.CREAM_TEXT
+	bindButton("Cabin_GoCamp", campBtn, "Sheet", "Journal", "CozyKit", function()
+		clientBus:Fire({ type = "PlayUiTap" })
+		doFastTravel("camp")
+	end)
+
+	local function addHeader(txt: string, col: Color3)
+		order += 1
+		local hl = makeLabel(parent, txt, 11, true, col, 18)
+		hl.Size = UDim2.new(1, 0, 0, 16)
+		hl.TextXAlignment = Enum.TextXAlignment.Left
+		hl.LayoutOrder = order
+	end
+
+	local function makeKitCard(nameStr: string, descStr: string, unlocked: boolean, accent: Color3, swatchCol: Color3?, iconId: string?): Frame
+		order += 1
+		local card = Instance.new("Frame")
+		card.Size = UDim2.new(1, 0, 0, 58)
+		card.BackgroundColor3 = if unlocked then PALETTE.CARD else PALETTE.CREAM_SOFT
+		card.BackgroundTransparency = if unlocked then 0.04 else 0.14
+		card.Active = false
+		card.LayoutOrder = order
+		card.ZIndex = 17
+		addCorner(card, 14)
+		addStroke(card, 0.28, if unlocked then accent else PALETTE.BORDER, 1.0)
+		card.Parent = parent
+
+		if swatchCol then
+			local sw = Instance.new("Frame")
+			sw.Size = UDim2.fromOffset(22, 22)
+			sw.AnchorPoint = Vector2.new(0, 0.5)
+			sw.Position = UDim2.new(0, 10, 0.5, 0)
+			sw.BackgroundColor3 = swatchCol
+			sw.BorderSizePixel = 0
+			sw.Active = false
+			sw.ZIndex = 18
+			addCorner(sw, 99)
+			addStroke(sw, 0.25, PALETTE.BORDER, 1.0)
+			sw.Parent = card
+		elseif iconId then
+			IconCatalog.AttachIcon(card, iconId, 16, if unlocked then accent else PALETTE.MUTED, 18, Vector2.new(0, 0.5), UDim2.new(0, 12, 0.5, 0))
+		end
+
+		local nLbl = makeLabel(card, nameStr, 12, true, PALETTE.INK, 18)
+		nLbl.Size = UDim2.new(1, -142, 0, 18)
+		nLbl.Position = UDim2.fromOffset(38, 9)
+		nLbl.TextXAlignment = Enum.TextXAlignment.Left
+		nLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+		local dLbl = makeLabel(card, descStr, 10, false, PALETTE.MUTED, 18)
+		dLbl.Size = UDim2.new(1, -142, 0, 22)
+		dLbl.Position = UDim2.fromOffset(38, 28)
+		dLbl.TextWrapped = true
+		dLbl.TextXAlignment = Enum.TextXAlignment.Left
+		dLbl.TextTruncate = Enum.TextTruncate.AtEnd
+		return card
+	end
+
+	local function handleUnlockOr(cost: number, itemId: string, onUnlocked: () -> ())
+		clientBus:Fire({ type = "PlayUiTap" })
+		if InteractionRegistry.TestMode then
+			return
+		end
+		if unlocks[itemId] == true or cost == 0 then
+			onUnlocked()
+		elseif coins < cost then
+			showToast("Keep Exploring", string.format("Needs %d Coins · You have %d", cost, coins))
+		else
+			fireProgression({ action = "Unlock", itemId = itemId })
+		end
+	end
+
+	addHeader("WHISPERING PINE CABIN DECOR (6 SLOTS)", PALETTE.CORAL)
+	for _, item in ipairs(RewardCatalog.CabinDecor) do
+		local unlocked = (unlocks[item.id] == true or item.cost == 0)
+		local placed = unlocked and (cabinDecor[item.id] == true)
+		local card = makeKitCard(item.name .. " · " .. item.slot, item.desc, unlocked, PALETTE.SAGE, nil, "Cabin")
+		local btnText = if unlocked then (if placed then "Placed ✓" else "Place") else string.format("Unlock · %d", item.cost)
+		local btnBg = if placed then PALETTE.MINT elseif unlocked then PALETTE.CREAM_SOFT elseif coins >= item.cost then PALETTE.AMBER else PALETTE.CREAM
+		local dBtn = makeButton(card, btnText, btnBg, 0.04, 12, 22)
+		dBtn.Size = UDim2.fromOffset(90, 34)
+		dBtn.Position = UDim2.new(1, -98, 0.5, -17)
+		dBtn.TextSize = 11
+		dBtn.TextColor3 = if (not unlocked and coins >= item.cost) then PALETTE.CREAM_TEXT else PALETTE.INK
+		dBtn.TextTruncate = Enum.TextTruncate.AtEnd
+		bindButton("Cabin_Decor_" .. item.id, dBtn, "Sheet", "Journal", "CozyKit", function()
+			handleUnlockOr(item.cost, item.id, function()
+				fireProgression({ action = "ToggleCabinDecor", decorId = item.id })
+			end)
+		end)
+	end
+
+	addHeader("COZY HOLDABLES (3)", PALETTE.AMBER)
+	for _, item in ipairs(RewardCatalog.Holdables) do
+		local unlocked = (unlocks[item.id] == true or item.cost == 0)
+		local held = unlocked and (equipped.holdable == item.id)
+		local card = makeKitCard(item.name, item.desc, unlocked, PALETTE.AMBER, nil, "Sparkle")
+		local btnText = if unlocked then (if held then "Stow" else "Hold") else string.format("Unlock · %d", item.cost)
+		local btnBg = if held then PALETTE.MINT elseif unlocked then PALETTE.CREAM_SOFT elseif coins >= item.cost then PALETTE.AMBER else PALETTE.CREAM
+		local hBtn = makeButton(card, btnText, btnBg, 0.04, 12, 22)
+		hBtn.Size = UDim2.fromOffset(90, 34)
+		hBtn.Position = UDim2.new(1, -98, 0.5, -17)
+		hBtn.TextSize = 11
+		hBtn.TextColor3 = if (not unlocked and coins >= item.cost) then PALETTE.CREAM_TEXT else PALETTE.INK
+		hBtn.TextTruncate = Enum.TextTruncate.AtEnd
+		bindButton("CozyKit_Holdable_" .. item.id, hBtn, "Sheet", "Journal", "CozyKit", function()
+			handleUnlockOr(item.cost, item.id, function()
+				fireProgression({ action = "Equip", category = "Holdable", itemId = if held then "" else item.id })
+			end)
+		end)
+	end
+
+	addHeader("FISHING RODS (4)", PALETTE.TEAL)
+	for _, item in ipairs(RewardCatalog.FishingRods) do
+		local unlocked = (unlocks[item.id] == true or item.cost == 0)
+		local eq = unlocked and ((equipped.rod or "CedarClassic") == item.id)
+		local card = makeKitCard(item.name, item.desc, unlocked, PALETTE.TEAL, item.rodColor, nil)
+		local btnText = if unlocked then (if eq then "Equipped ✓" else "Equip") else string.format("Unlock · %d", item.cost)
+		local btnBg = if eq then PALETTE.MINT elseif unlocked then PALETTE.CREAM_SOFT elseif coins >= item.cost then PALETTE.AMBER else PALETTE.CREAM
+		local rBtn = makeButton(card, btnText, btnBg, 0.04, 12, 22)
+		rBtn.Size = UDim2.fromOffset(90, 34)
+		rBtn.Position = UDim2.new(1, -98, 0.5, -17)
+		rBtn.TextSize = 11
+		rBtn.TextColor3 = if (not unlocked and coins >= item.cost) then PALETTE.CREAM_TEXT else PALETTE.INK
+		rBtn.TextTruncate = Enum.TextTruncate.AtEnd
+		bindButton("CozyKit_Rod_" .. item.id, rBtn, "Sheet", "Journal", "CozyKit", function()
+			handleUnlockOr(item.cost, item.id, function()
+				fireProgression({ action = "Equip", category = "Rod", itemId = item.id })
+			end)
+		end)
+	end
+
+	addHeader("KAYAK FINISHES (4)", PALETTE.TEAL)
+	for _, item in ipairs(RewardCatalog.KayakFinishes) do
+		local unlocked = (unlocks[item.id] == true or item.cost == 0)
+		local eq = unlocked and ((equipped.kayak or "WarmCedar") == item.id)
+		local card = makeKitCard(item.name, item.desc, unlocked, PALETTE.TEAL, item.hullColor, nil)
+		local btnText = if unlocked then (if eq then "Equipped ✓" else "Equip") else string.format("Unlock · %d", item.cost)
+		local btnBg = if eq then PALETTE.MINT elseif unlocked then PALETTE.CREAM_SOFT elseif coins >= item.cost then PALETTE.AMBER else PALETTE.CREAM
+		local kBtn = makeButton(card, btnText, btnBg, 0.04, 12, 22)
+		kBtn.Size = UDim2.fromOffset(90, 34)
+		kBtn.Position = UDim2.new(1, -98, 0.5, -17)
+		kBtn.TextSize = 11
+		kBtn.TextColor3 = if (not unlocked and coins >= item.cost) then PALETTE.CREAM_TEXT else PALETTE.INK
+		kBtn.TextTruncate = Enum.TextTruncate.AtEnd
+		bindButton("CozyKit_Kayak_" .. item.id, kBtn, "Sheet", "Journal", "CozyKit", function()
+			handleUnlockOr(item.cost, item.id, function()
+				fireProgression({ action = "Equip", category = "Kayak", itemId = item.id })
+			end)
+		end)
+	end
+
+	addHeader("COZY EMOTES (4)", PALETTE.CORAL)
+	for _, item in ipairs(RewardCatalog.Emotes) do
+		local unlocked = (unlocks[item.id] == true or item.cost == 0)
+		local card = makeKitCard(item.name, item.desc, unlocked, PALETTE.CORAL, nil, "Emote")
+		local btnText = if unlocked then "Do Emote" else string.format("Unlock · %d", item.cost)
+		local btnBg = if unlocked then PALETTE.SAGE elseif coins >= item.cost then PALETTE.AMBER else PALETTE.CREAM
+		local eBtn = makeButton(card, btnText, btnBg, 0.04, 12, 22)
+		eBtn.Size = UDim2.fromOffset(90, 34)
+		eBtn.Position = UDim2.new(1, -98, 0.5, -17)
+		eBtn.TextSize = 11
+		eBtn.TextColor3 = if unlocked or coins >= item.cost then PALETTE.CREAM_TEXT else PALETTE.INK
+		eBtn.TextTruncate = Enum.TextTruncate.AtEnd
+		bindButton("CozyKit_Emote_" .. item.id, eBtn, "Sheet", "Journal", "CozyKit", function()
+			handleUnlockOr(item.cost, item.id, function()
+				setSheetVisible(false, true)
+				updateContextPill()
+				fireProgression({ action = "TriggerEmote", emoteId = item.id })
+			end)
+		end)
+	end
 end
 
 local renderSheet: () -> ()
@@ -1093,63 +1609,140 @@ renderSheet = function()
 		list.Parent = sheetBody
 
 		local discCount = 0
-		for _ in pairs(currentProfile.discoveries) do
-			discCount += 1
+		if type(currentProfile.discoveries) == "table" then
+			for _ in pairs(currentProfile.discoveries) do
+				discCount += 1
+			end
 		end
 		local speciesCount = 0
-		for _ in pairs(currentProfile.fishLog) do
-			speciesCount += 1
+		if type(currentProfile.fishLog) == "table" then
+			for _ in pairs(currentProfile.fishLog) do
+				speciesCount += 1
+			end
+		end
+		local postcardCount = 0
+		if type(currentProfile.postcards) == "table" then
+			for _ in pairs(currentProfile.postcards) do
+				postcardCount += 1
+			end
+		end
+		local decorCount = 0
+		if type(currentProfile.cabinDecor) == "table" and type(currentProfile.unlocks) == "table" then
+			for decorId, placed in pairs(currentProfile.cabinDecor) do
+				if placed == true and currentProfile.unlocks[decorId] == true then
+					decorCount += 1
+				end
+			end
 		end
 
 		local tabRow = Instance.new("Frame")
 		tabRow.Name = "JournalTabRow"
 		tabRow.BackgroundTransparency = 1
 		tabRow.Active = false
-		tabRow.Size = UDim2.new(1, 0, 0, 40)
+		tabRow.Size = UDim2.new(1, 0, 0, 36)
 		tabRow.LayoutOrder = 1
 		tabRow.ZIndex = 17
 		tabRow.Parent = sheetBody
 		local tg = Instance.new("UIGridLayout")
-		tg.CellSize = UDim2.new(0.485, 0, 0, 38)
-		tg.CellPadding = UDim2.fromOffset(8, 0)
+		tg.CellSize = UDim2.new(0.2, -3, 0, 34)
+		tg.CellPadding = UDim2.fromOffset(3, 0)
+		tg.HorizontalAlignment = Enum.HorizontalAlignment.Center
 		tg.SortOrder = Enum.SortOrder.LayoutOrder
 		tg.Parent = tabRow
 
-		local t1 = makeButton(
+		local tOverview = makeButton(
 			tabRow,
-			string.format("    Viewpoints (%d/8)", discCount),
-			if activeJournalTab == "Viewpoints" then PALETTE.AMBER else PALETTE.CARD,
+			"Overview",
+			if activeJournalTab == "Overview" then PALETTE.AMBER else PALETTE.CARD,
 			0.06,
-			14,
+			12,
 			22
 		)
-		t1.LayoutOrder = 1
-		t1.TextColor3 = if activeJournalTab == "Viewpoints" then PALETTE.CREAM_TEXT else PALETTE.INK
-		IconCatalog.AttachIcon(t1, "Viewpoint", 14, if activeJournalTab == "Viewpoints" then PALETTE.CREAM_TEXT else PALETTE.CORAL, 23, Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0))
-		bindButton("Journal_Viewpoints", t1, "Sheet", "Journal", nil, function()
+		tOverview.LayoutOrder = 1
+		tOverview.TextSize = 10
+		tOverview.TextTruncate = Enum.TextTruncate.AtEnd
+		tOverview.TextColor3 = if activeJournalTab == "Overview" then PALETTE.CREAM_TEXT else PALETTE.INK
+		bindButton("Journal_Overview", tOverview, "Sheet", "Journal", nil, function()
+			clientBus:Fire({ type = "PlayUiTap" })
+			activeJournalTab = "Overview"
+			scheduleRender()
+		end)
+
+		local tView = makeButton(
+			tabRow,
+			"Spots",
+			if activeJournalTab == "Viewpoints" then PALETTE.AMBER else PALETTE.CARD,
+			0.06,
+			12,
+			22
+		)
+		tView.LayoutOrder = 2
+		tView.TextSize = 10
+		tView.TextTruncate = Enum.TextTruncate.AtEnd
+		tView.TextColor3 = if activeJournalTab == "Viewpoints" then PALETTE.CREAM_TEXT else PALETTE.INK
+		bindButton("Journal_Viewpoints", tView, "Sheet", "Journal", nil, function()
 			clientBus:Fire({ type = "PlayUiTap" })
 			activeJournalTab = "Viewpoints"
 			scheduleRender()
 		end)
 
-		local t2 = makeButton(
+		local tFish = makeButton(
 			tabRow,
-			string.format("    Fish Log (%d/12)", speciesCount),
+			"Fish",
 			if activeJournalTab == "Fish" then PALETTE.MINT else PALETTE.CARD,
 			0.06,
-			14,
+			12,
 			22
 		)
-		t2.LayoutOrder = 2
-		t2.TextColor3 = PALETTE.INK
-		IconCatalog.AttachIcon(t2, "Fish", 14, if activeJournalTab == "Fish" then PALETTE.INK else PALETTE.TEAL, 23, Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0))
-		bindButton("Journal_Fish", t2, "Sheet", "Journal", nil, function()
+		tFish.LayoutOrder = 3
+		tFish.TextSize = 10
+		tFish.TextTruncate = Enum.TextTruncate.AtEnd
+		tFish.TextColor3 = PALETTE.INK
+		bindButton("Journal_Fish", tFish, "Sheet", "Journal", nil, function()
 			clientBus:Fire({ type = "PlayUiTap" })
 			activeJournalTab = "Fish"
 			scheduleRender()
 		end)
 
-		if activeJournalTab == "Viewpoints" then
+		local tPost = makeButton(
+			tabRow,
+			"Cards",
+			if activeJournalTab == "Postcards" then PALETTE.CORAL else PALETTE.CARD,
+			0.06,
+			12,
+			22
+		)
+		tPost.LayoutOrder = 4
+		tPost.TextSize = 10
+		tPost.TextTruncate = Enum.TextTruncate.AtEnd
+		tPost.TextColor3 = if activeJournalTab == "Postcards" then PALETTE.CREAM_TEXT else PALETTE.INK
+		bindButton("Journal_Postcards", tPost, "Sheet", "Journal", nil, function()
+			clientBus:Fire({ type = "PlayUiTap" })
+			activeJournalTab = "Postcards"
+			scheduleRender()
+		end)
+
+		local tKit = makeButton(
+			tabRow,
+			"Kit",
+			if activeJournalTab == "CozyKit" then PALETTE.SAGE else PALETTE.CARD,
+			0.06,
+			12,
+			22
+		)
+		tKit.LayoutOrder = 5
+		tKit.TextSize = 10
+		tKit.TextTruncate = Enum.TextTruncate.AtEnd
+		tKit.TextColor3 = if activeJournalTab == "CozyKit" then PALETTE.CREAM_TEXT else PALETTE.INK
+		bindButton("Journal_CozyKit", tKit, "Sheet", "Journal", nil, function()
+			clientBus:Fire({ type = "PlayUiTap" })
+			activeJournalTab = "CozyKit"
+			scheduleRender()
+		end)
+
+		if activeJournalTab == "Overview" then
+			JournalViews.RenderOverview(sheetBody, currentProfile, discCount, speciesCount, postcardCount, decorCount)
+		elseif activeJournalTab == "Viewpoints" then
 			for vIdx, lm in ipairs(WorldLayout.Landmarks) do
 				local found = currentProfile.discoveries[lm.id] == true
 				local card = Instance.new("Frame")
@@ -1211,7 +1804,7 @@ renderSheet = function()
 					doFastTravel(lm.id)
 				end)
 			end
-		else
+		elseif activeJournalTab == "Fish" then
 			for fIdx, f in ipairs(FishCatalog.Species) do
 				local rec = currentProfile.fishLog[f.id]
 				local card = Instance.new("Frame")
@@ -1254,6 +1847,10 @@ renderSheet = function()
 				fnote.TextWrapped = true
 				fnote.TextXAlignment = Enum.TextXAlignment.Left
 			end
+		elseif activeJournalTab == "Postcards" then
+			JournalViews.RenderPostcards(sheetBody, currentProfile)
+		else
+			JournalViews.RenderCozyKit(sheetBody, currentProfile)
 		end
 	elseif activeTab == "Audio" then
 		local list = Instance.new("UIListLayout")
@@ -1769,6 +2366,7 @@ bindButton("Photo_Snap", shutterBtn, "Photo", nil, nil, function()
 	if InteractionRegistry.TestMode then
 		return
 	end
+	fireProgression({ action = "PostcardSnap" })
 	veil.BackgroundColor3 = PALETTE.WARM_WHITE
 	veil.BackgroundTransparency = 0.28
 	veil.Visible = true
@@ -1908,7 +2506,7 @@ clientBus.Event:Connect(function(msg: any)
 		showToast(msg.title, tostring(msg.subtitle or ""))
 	elseif msg.type == "OpenJournalCozyKit" then
 		activeTab = "Journal"
-		activeJournalTab = "Viewpoints"
+		activeJournalTab = "CozyKit"
 		setSheetVisible(true)
 		renderSheet()
 		updateContextPill()

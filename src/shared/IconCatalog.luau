@@ -37,6 +37,12 @@ IconCatalog.CustomOverrides = {
 	Kayak = nil :: string?,
 	Bench = nil :: string?,
 	Sparkle = nil :: string?,
+	Coin = nil :: string?,
+	Postcard = nil :: string?,
+	Cabin = nil :: string?,
+	Aurora = nil :: string?,
+	Emote = nil :: string?,
+	Gift = nil :: string?,
 }
 
 IconCatalog.Slots = {
@@ -48,7 +54,7 @@ IconCatalog.Slots = {
 	{ id = "TabSeasons", sizePx = 48, usage = "Seasons sheet tab icon", field = "IconCatalog.CustomOverrides.TabSeasons" },
 	{ id = "TabSky", sizePx = 48, usage = "Sky & Weather sheet tab icon", field = "IconCatalog.CustomOverrides.TabSky" },
 	{ id = "TabTravel", sizePx = 48, usage = "Fast Travel sheet tab icon", field = "IconCatalog.CustomOverrides.TabTravel" },
-	{ id = "TabFinds", sizePx = 48, usage = "Viewpoints & Fish Finds tab icon", field = "IconCatalog.CustomOverrides.TabFinds" },
+	{ id = "TabFinds", sizePx = 48, usage = "Journal & Cozy Kit tab icon", field = "IconCatalog.CustomOverrides.TabFinds" },
 	{ id = "TabAudio", sizePx = 48, usage = "Audio & Graphics sheet tab icon", field = "IconCatalog.CustomOverrides.TabAudio" },
 	{ id = "SeasonSpring", sizePx = 48, usage = "Spring Blossom card & toast accent", field = "IconCatalog.CustomOverrides.SeasonSpring" },
 	{ id = "SeasonSummer", sizePx = 48, usage = "Golden Summer card & toast accent", field = "IconCatalog.CustomOverrides.SeasonSummer" },
@@ -64,6 +70,12 @@ IconCatalog.Slots = {
 	{ id = "Kayak", sizePx = 48, usage = "Exit Kayak context pill", field = "IconCatalog.CustomOverrides.Kayak" },
 	{ id = "Bench", sizePx = 48, usage = "Stand Up bench context pill", field = "IconCatalog.CustomOverrides.Bench" },
 	{ id = "Sparkle", sizePx = 48, usage = "Photo Snap, Welcome crest & highlights", field = "IconCatalog.CustomOverrides.Sparkle" },
+	{ id = "Coin", sizePx = 48, usage = "Solstice Coins badge & rewards", field = "IconCatalog.CustomOverrides.Coin" },
+	{ id = "Postcard", sizePx = 48, usage = "Landmark Postcards sub-tab", field = "IconCatalog.CustomOverrides.Postcard" },
+	{ id = "Cabin", sizePx = 48, usage = "Whispering Pine Cabin Decor", field = "IconCatalog.CustomOverrides.Cabin" },
+	{ id = "Aurora", sizePx = 48, usage = "Northern Lights Glacier finale", field = "IconCatalog.CustomOverrides.Aurora" },
+	{ id = "Emote", sizePx = 48, usage = "Cozy Emotes row", field = "IconCatalog.CustomOverrides.Emote" },
+	{ id = "Gift", sizePx = 48, usage = "Daily Gentle Suggestions card", field = "IconCatalog.CustomOverrides.Gift" },
 } :: { IconSlotInfo }
 
 local function makePart(
@@ -226,6 +238,32 @@ function IconCatalog.AttachIcon(
 		makePart(root, 0.80, 0.16, 0.50, 0.46, color, zIndex, 4, 0)
 		makePart(root, 0.14, 0.36, 0.26, 0.68, color, zIndex, 3, 0)
 		makePart(root, 0.14, 0.36, 0.74, 0.68, color, zIndex, 3, 0)
+	elseif iconId == "Coin" then
+		makeRing(root, 0.74, 0.74, 0.50, 0.50, color, zIndex, 99, 1.8)
+		makePart(root, 0.14, 0.34, 0.50, 0.50, color, zIndex, 4, 0)
+	elseif iconId == "Postcard" then
+		makeRing(root, 0.84, 0.64, 0.50, 0.50, color, zIndex, 4, 1.8)
+		makePart(root, 0.16, 0.16, 0.72, 0.36, color, zIndex, 99, 0)
+		makePart(root, 0.34, 0.22, 0.38, 0.58, color, zIndex, 2, 0)
+	elseif iconId == "Cabin" then
+		makePart(root, 0.54, 0.13, 0.32, 0.32, color, zIndex, 4, -32)
+		makePart(root, 0.54, 0.13, 0.68, 0.32, color, zIndex, 4, 32)
+		makeRing(root, 0.60, 0.42, 0.50, 0.64, color, zIndex, 3, 1.8)
+	elseif iconId == "Aurora" then
+		makePart(root, 0.76, 0.12, 0.50, 0.28, color, zIndex, 99, -12)
+		makePart(root, 0.66, 0.12, 0.48, 0.50, color, zIndex, 99, 10)
+		makePart(root, 0.54, 0.10, 0.52, 0.72, color, zIndex, 99, -8)
+	elseif iconId == "Emote" then
+		makeRing(root, 0.76, 0.76, 0.50, 0.50, color, zIndex, 99, 1.8)
+		makePart(root, 0.11, 0.11, 0.38, 0.42, color, zIndex, 99, 0)
+		makePart(root, 0.11, 0.11, 0.62, 0.42, color, zIndex, 99, 0)
+		makePart(root, 0.32, 0.10, 0.50, 0.64, color, zIndex, 99, 0)
+	elseif iconId == "Gift" then
+		makeRing(root, 0.70, 0.52, 0.50, 0.62, color, zIndex, 4, 1.8)
+		makePart(root, 0.78, 0.14, 0.50, 0.36, color, zIndex, 3, 0)
+		makePart(root, 0.14, 0.54, 0.50, 0.56, color, zIndex, 2, 0)
+		makePart(root, 0.20, 0.12, 0.40, 0.22, color, zIndex, 99, -20)
+		makePart(root, 0.20, 0.12, 0.60, 0.22, color, zIndex, 99, 20)
 	else
 		makePart(root, 0.56, 0.56, 0.50, 0.50, color, zIndex, 99, 0)
 	end

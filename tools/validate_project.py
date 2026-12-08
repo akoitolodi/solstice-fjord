@@ -514,6 +514,21 @@ def validate_luau_and_contracts(xml_root: ET.Element):
     if "Audio_MusicMute" not in selftest_src:
         raise ValidationError("SelfTest.client.luau missing Audio_MusicMute check")
 
+    # Round 3 Phase 3 gates (RewardCatalog, CosmeticsAndCabin, DataStore v2 migration, Journal & CozyKit UI + SF-TEST)
+    for req_file in ("RewardCatalog.luau", "CosmeticsAndCabin.client.luau"):
+        if req_file not in sources:
+            raise ValidationError(f"Missing Phase 3 file: {req_file}")
+    pds_src = sources.get("PlayerDataService.luau", "")
+    for req_pds in ("SolsticeFjord_PlayerData_v2", "SolsticeFjord_PlayerData_v1"):
+        if req_pds not in pds_src:
+            raise ValidationError(f"PlayerDataService.luau missing '{req_pds}'")
+    for req_hud_p3 in ("Journal_Overview", "Journal_Postcards", "Journal_CozyKit", "PostcardSnap"):
+        if req_hud_p3 not in hud_src:
+            raise ValidationError(f"GlassHUD.client.luau missing Phase 3 gate '{req_hud_p3}'")
+    for req_st_p3 in ("Journal_Overview", "Journal_Postcards", "Journal_CozyKit", "CosmeticsAndCabin"):
+        if req_st_p3 not in selftest_src:
+            raise ValidationError(f"SelfTest.client.luau missing Phase 3 check '{req_st_p3}'")
+
     # Check WorldBuilder ProximityPrompt & BenchSeat Sit prompt requirements
     wb_src = sources.get("WorldBuilder.luau", "")
     for req_wb in ("ActionText", "ObjectText", "MaxActivationDistance", "RequiresLineOfSight = false", "BenchSeat", '"Sit"'):
