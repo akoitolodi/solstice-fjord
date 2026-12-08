@@ -378,6 +378,15 @@ def validate_luau_and_contracts(xml_root: ET.Element):
         if req_st not in selftest_src:
             raise ValidationError(f"SelfTest.client.luau missing '{req_st}'")
 
+    # Round 2 Part B Atmosphere & Arrival Glide gates
+    atmo_src = sources.get("AtmosphereClient.client.luau", "")
+    for req_at in ("computeAreaMood", "computeWaterTuning", "lanternLights"):
+        if req_at not in atmo_src:
+            raise ValidationError(f"AtmosphereClient.client.luau missing '{req_at}'")
+    cam_src = sources.get("CameraAndPhoto.client.luau", "")
+    if "StartArrivalGlide" not in cam_src:
+        raise ValidationError("CameraAndPhoto.client.luau missing StartArrivalGlide handler")
+
     # Check WorldBuilder ProximityPrompt & BenchSeat Sit prompt requirements
     wb_src = sources.get("WorldBuilder.luau", "")
     for req_wb in ("ActionText", "ObjectText", "MaxActivationDistance", "RequiresLineOfSight = false", "BenchSeat", '"Sit"'):

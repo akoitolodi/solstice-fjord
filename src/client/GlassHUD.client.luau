@@ -315,23 +315,24 @@ task.spawn(function()
 		task.wait(0.15)
 	end
 	wStatus.Text = "Welcome to the bridge overlook"
-	task.wait(0.35)
-	TweenService:Create(welcomeBox, TweenInfo.new(0.65, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+	task.wait(0.25)
+	clientBus:Fire({ type = "StartArrivalGlide" })
+	TweenService:Create(welcomeBox, TweenInfo.new(0.70, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
 		BackgroundTransparency = 1,
 	}):Play()
 	for _, ch in ipairs(welcomeBox:GetChildren()) do
 		if ch:IsA("TextLabel") then
-			TweenService:Create(ch, TweenInfo.new(0.55), { TextTransparency = 1 }):Play()
+			TweenService:Create(ch, TweenInfo.new(0.60), { TextTransparency = 1 }):Play()
 		elseif ch:IsA("UIStroke") then
-			TweenService:Create(ch, TweenInfo.new(0.55), { Transparency = 1 }):Play()
+			TweenService:Create(ch, TweenInfo.new(0.60), { Transparency = 1 }):Play()
 		end
 	end
 	for _, d in ipairs(welcomeSparkle:GetDescendants()) do
 		if d:IsA("Frame") then
-			TweenService:Create(d, TweenInfo.new(0.45), { BackgroundTransparency = 1 }):Play()
+			TweenService:Create(d, TweenInfo.new(0.50), { BackgroundTransparency = 1 }):Play()
 		end
 	end
-	local fade = TweenService:Create(veil, TweenInfo.new(1.05, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+	local fade = TweenService:Create(veil, TweenInfo.new(1.45, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
 		BackgroundTransparency = 1,
 	})
 	fade:Play()

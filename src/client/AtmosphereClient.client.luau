@@ -1,6 +1,6 @@
 --!strict
 -- AtmosphereClient.client.luau
--- Full 4-Season visual engine (Terrain palette + Foliage canopies + Seasonal particles + Water tint),
+-- Full 4-Season engine + smooth position-blended Per-Area Atmosphere & Water tuning + Night lantern pools +
 -- Dynamic Sky presets / Live Cycle, HD/Ultra graphics tiers, and Photo Mode DOF/Color filters.
 
 local Lighting = game:GetService("Lighting")
@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 local localPlayer = Players.LocalPlayer
 local Modules = ReplicatedStorage:WaitForChild("Modules", 15)
 local GameConfig = require(Modules:WaitForChild("GameConfig"))
+local TerrainMath = require(Modules:WaitForChild("TerrainMath"))
 local InteractionRegistry = require(Modules:WaitForChild("InteractionRegistry"))
 local Remotes = InteractionRegistry.WaitForChildSafe(ReplicatedStorage, "Remotes", 15) :: Folder
 local dataSyncRemote = Remotes:WaitForChild("DataSync") :: RemoteEvent
@@ -31,11 +32,19 @@ local function ensureLightChild(className: string, preferredName: string): Insta
 end
 
 local atmosphere = ensureLightChild("Atmosphere", "SolsticeAtmosphere") :: Atmosphere
-local _sky = ensureLightChild("Sky", "SolsticeSky") :: Sky
+local sky = ensureLightChild("Sky", "SolsticeSky") :: Sky
 local sunRays = ensureLightChild("SunRaysEffect", "SunsetRays") :: SunRaysEffect
 local bloom = ensureLightChild("BloomEffect", "SolsticeBloom") :: BloomEffect
 local grading = ensureLightChild("ColorCorrectionEffect", "SolsticeGrading") :: ColorCorrectionEffect
 local dof = ensureLightChild("DepthOfFieldEffect", "SolsticeDOF") :: DepthOfFieldEffect
+
+pcall(function()
+	sky.StarCount = 3600
+	sky.MoonAngularSize = 14
+	sunRays.Spread = 0.82
+	bloom.Size = 26
+	bloom.Threshold = 1.05
+end)
 
 local terrain = Workspace.Terrain
 local clouds = terrain:FindFirstChildOfClass("Clouds")
@@ -79,6 +88,20 @@ Workspace.ChildAdded:Connect(function(ch: Instance)
 		registerFxEmitters(ch)
 	end
 end)
+
+-- Track lantern PointLights client-side for warm Night & Sunset ground glow pools
+local lanternLights: { PointLight } = {}
+local function scanLanternLights()
+	table.clear(lanternLights)
+	local world = Workspace:FindFirstChild("SolsticeWorld")
+	if world then
+		for _, inst in ipairs(world:GetDescendants()) do
+			if inst:IsA("PointLight") and inst.Name == "LanternGlow" then
+				table.insert(lanternLights, inst)
+			end
+		end
+	end
+end
 
 -- Track foliage parts cleanly by naming convention for live seasonal transformations
 type FoliageEntry = {
@@ -127,9 +150,13 @@ local function scanFoliage()
 end
 
 scanFoliage()
+scanLanternLights()
 Workspace.ChildAdded:Connect(function(ch: Instance)
 	if ch.Name == "SolsticeWorld" then
-		task.defer(scanFoliage)
+		task.defer(function()
+			scanFoliage()
+			scanLanternLights()
+		end)
 	end
 end)
 
@@ -252,6 +279,91 @@ local function numLerp(a: number, b: number, t: number): number
 	return a + (b - a) * t
 end
 
+local function gaussianWeight(pos: Vector3, center: Vector3, sigma: number): number
+	local d = (pos - center).Magnitude / sigma
+	return math.exp(-(d * d))
+end
+
+local function computeAreaMood(pos: Vector3)
+	-- Smooth Gaussian weights across the 6 characteristic zones (zero hard pops)
+	local wBeach = math.max(
+		gaussianWeight(pos, Vector3.new(-112, 12, 84), 88),
+		math.clamp((-65 - pos.X) / 48, 0, 1) * 0.72
+	)
+	local wBridge = gaussianWeight(pos, Vector3.new(0, 34, 0), 68)
+	local wCamp = gaussianWeight(pos, Vector3.new(82, 16, 114), 76)
+	local wWaterfall = gaussianWeight(pos, Vector3.new(146, 19, 8), 66)
+	local elevAlpine = math.clamp((pos.Y - 62) / 28, 0, 1) * math.clamp((148 - pos.Y) / 30, 0, 1)
+	local wAlpine = math.max(gaussianWeight(pos, Vector3.new(12, 96, -188), 92), elevAlpine * 0.85)
+	local elevSummit = math.clamp((pos.Y - 134) / 26, 0, 1)
+	local wSummit = math.max(gaussianWeight(pos, Vector3.new(164, 162, -268), 78), elevSummit)
+
+	local totalW = math.max(1.0, wBeach + wBridge + wCamp + wWaterfall + wAlpine + wSummit)
+	local b = wBeach / totalW
+	local br = wBridge / totalW
+	local cp = wCamp / totalW
+	local wf = wWaterfall / totalW
+	local al = wAlpine / totalW
+	local sm = wSummit / totalW
+
+	-- Area tint & atmosphere offsets layered gently onto base preset
+	local atmoShift = Color3.new(
+		(236 * b + 255 * br + 214 * cp + 188 * wf + 196 * al + 218 * sm) / 255,
+		(208 * b + 198 * br + 228 * cp + 224 * wf + 222 * al + 234 * sm) / 255,
+		(154 * b + 124 * br + 178 * cp + 236 * wf + 250 * al + 252 * sm) / 255
+	)
+	local ccTint = Color3.new(
+		(252 * b + 254 * br + 238 * cp + 228 * wf + 234 * al + 244 * sm) / 255,
+		(248 * b + 242 * br + 250 * cp + 246 * wf + 244 * al + 250 * sm) / 255,
+		(234 * b + 222 * br + 236 * cp + 252 * wf + 254 * al + 254 * sm) / 255
+	)
+	local areaStrength = math.clamp((wBeach + wBridge + wCamp + wWaterfall + wAlpine + wSummit) * 0.55, 0, 0.72)
+
+	return {
+		atmoTint = atmoShift,
+		atmoTintWeight = areaStrength * 0.34,
+		ccTint = Color3.fromRGB(252, 248, 242):Lerp(ccTint, areaStrength * 0.85),
+		densDelta = 0.045 * wf - 0.035 * al - 0.065 * sm + 0.010 * b,
+		hazeDelta = 0.16 * b + 0.30 * wf - 0.22 * al - 0.45 * sm + 0.08 * cp,
+		glareDelta = 0.08 * b + 0.06 * br - 0.05 * al,
+		bloomDelta = 0.06 * br + 0.06 * wf + 0.02 * b - 0.04 * sm,
+		raysDelta = 0.16 * cp + 0.05 * br + 0.02 * b,
+		brightDelta = 0.16 * br + 0.08 * cp - 0.08 * sm,
+		expDelta = -0.04 * al - 0.06 * sm + 0.02 * cp,
+		contrastDelta = 0.02 * al + 0.02 * br - 0.01 * wf,
+	}
+end
+
+local function computeWaterTuning(pos: Vector3)
+	-- Distinct per-body look: Ocean (deep blue), River (clear turquoise), Lagoon (emerald), Hot Spring (mineral azure)
+	local riverDist = math.abs(pos.Z - TerrainMath.riverCenterZ(pos.X))
+	local inRiverX = math.clamp((pos.X + 68) / 28, 0, 1) * math.clamp((126 - pos.X) / 22, 0, 1)
+	local wOcean = math.clamp((-52 - pos.X) / 38, 0.05, 1.0)
+	local wRiver = inRiverX * math.clamp(1.0 - riverDist / 68, 0, 1)
+	local wLagoon = gaussianWeight(pos, Vector3.new(152, 18, -6), 44) * 1.35
+	local wSpring = gaussianWeight(pos, Vector3.new(44, 117, -222), 28) * 1.45
+
+	local sumW = wOcean + wRiver + wLagoon + wSpring
+	if sumW < 0.001 then
+		wOcean = 1
+		sumW = 1
+	end
+	local o = wOcean / sumW
+	local r = wRiver / sumW
+	local l = wLagoon / sumW
+	local s = wSpring / sumW
+
+	local col = Color3.new(
+		(14 * o + 24 * r + 18 * l + 52 * s) / 255,
+		(72 * o + 136 * r + 128 * l + 168 * s) / 255,
+		(114 * o + 150 * r + 102 * l + 194 * s) / 255
+	)
+	local trans = 0.24 * o + 0.42 * r + 0.34 * l + 0.38 * s
+	local waveSz = 0.34 * o + 0.18 * r + 0.14 * l + 0.08 * s
+	local waveSpd = 12.0 * o + 14.0 * r + 8.0 * l + 5.0 * s
+	return col, trans, waveSz, waveSpd
+end
+
 local function blendPresets(pA: GameConfig.AtmosphereDef, pB: GameConfig.AtmosphereDef, t: number): GameConfig.AtmosphereDef
 	return {
 		id = "Blended",
@@ -290,10 +402,10 @@ local function sampleCycleTarget(ct: number): GameConfig.AtmosphereDef
 		return blendPresets(night, dawn, (ct - 5.5) / 2.5)
 	elseif ct >= 8.0 and ct < 13.5 then
 		return blendPresets(dawn, day, (ct - 8.0) / 5.5)
-	elseif ct >= 13.5 and ct < 17.55 then
-		return blendPresets(day, sunset, (ct - 13.5) / 4.05)
-	elseif ct >= 17.55 and ct < 18.35 then
-		return blendPresets(sunset, dusk, (ct - 17.55) / 0.80)
+	elseif ct >= 13.5 and ct < 17.42 then
+		return blendPresets(day, sunset, (ct - 13.5) / 3.92)
+	elseif ct >= 17.42 and ct < 18.35 then
+		return blendPresets(sunset, dusk, (ct - 17.42) / 0.93)
 	elseif ct >= 18.35 and ct < 20.2 then
 		return blendPresets(dusk, night, (ct - 18.35) / 1.85)
 	else
@@ -462,18 +574,29 @@ end)
 
 applyGraphicsTier(activeGraphics)
 
+local lastLanternUpdate = -10
+
 RunService.RenderStepped:Connect(function(dt: number)
-	local alpha = math.clamp(dt * 2.5, 0.01, 0.25)
+	local alpha = math.clamp(dt * 2.4, 0.01, 0.22)
+	local isSmoothTier = (activeGraphics == "Performance")
+
+	local char = localPlayer.Character
+	local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	local cam = Workspace.CurrentCamera
+	local refPos = if root then root.Position elseif cam then cam.CFrame.Position else Vector3.new(0, 34, 0)
 
 	local targetClock: number
 	local target: GameConfig.AtmosphereDef
 	if activePresetId == "LiveCycle" then
-		targetClock = (Workspace:GetAttribute("ServerClockTime") :: number?) or 17.55
+		targetClock = (Workspace:GetAttribute("ServerClockTime") :: number?) or 17.42
 		target = sampleCycleTarget(targetClock)
 	else
 		target = GameConfig.AtmospherePresets[activePresetId] or GameConfig.AtmospherePresets.GoldenSunset
-		targetClock = target.clockTime or 17.55
+		targetClock = target.clockTime or 17.42
 	end
+
+	local areaMood = computeAreaMood(refPos)
+	local localWaterCol, localWaterTrans, localWaveSize, localWaveSpeed = computeWaterTuning(refPos)
 
 	local seasonDef, seasonDisplay = resolveSeasonState()
 	local now = os.clock()
@@ -495,19 +618,24 @@ RunService.RenderStepped:Connect(function(dt: number)
 		end
 
 		Lighting.GeographicLatitude = numLerp(Lighting.GeographicLatitude, target.geographicLatitude, alpha)
-		Lighting.Brightness = numLerp(Lighting.Brightness, target.brightness, alpha)
-		Lighting.ExposureCompensation = numLerp(Lighting.ExposureCompensation, target.exposure, alpha)
+		Lighting.Brightness = numLerp(Lighting.Brightness, math.max(0.65, target.brightness + areaMood.brightDelta), alpha)
+		Lighting.ExposureCompensation = numLerp(Lighting.ExposureCompensation, math.clamp(target.exposure + areaMood.expDelta, -0.08, 0.36), alpha)
 		Lighting.Ambient = colorLerp(Lighting.Ambient, target.ambient, alpha)
 		Lighting.OutdoorAmbient = colorLerp(Lighting.OutdoorAmbient, target.outdoorAmbient, alpha)
 		Lighting.ColorShift_Top = colorLerp(Lighting.ColorShift_Top, target.colorShiftTop, alpha)
 		Lighting.ColorShift_Bottom = colorLerp(Lighting.ColorShift_Bottom, target.colorShiftBottom, alpha)
 
-		atmosphere.Density = numLerp(atmosphere.Density, target.atmoDensity, alpha)
+		local desiredDens = math.clamp(target.atmoDensity + areaMood.densDelta, 0.12, 0.34)
+		local desiredHaze = math.clamp(target.atmoHaze + areaMood.hazeDelta, 0.45, 2.45)
+		local desiredGlare = math.clamp(target.atmoGlare + areaMood.glareDelta, 0.05, 1.0)
+		local desiredAtmoCol = colorLerp(target.atmoColor, areaMood.atmoTint, areaMood.atmoTintWeight)
+
+		atmosphere.Density = numLerp(atmosphere.Density, desiredDens, alpha)
 		atmosphere.Offset = numLerp(atmosphere.Offset, target.atmoOffset, alpha)
-		atmosphere.Color = colorLerp(atmosphere.Color, target.atmoColor, alpha)
+		atmosphere.Color = colorLerp(atmosphere.Color, desiredAtmoCol, alpha)
 		atmosphere.Decay = colorLerp(atmosphere.Decay, target.atmoDecay, alpha)
-		atmosphere.Glare = numLerp(atmosphere.Glare, target.atmoGlare, alpha)
-		atmosphere.Haze = numLerp(atmosphere.Haze, target.atmoHaze, alpha)
+		atmosphere.Glare = numLerp(atmosphere.Glare, desiredGlare, alpha)
+		atmosphere.Haze = numLerp(atmosphere.Haze, desiredHaze, alpha)
 
 		if clouds then
 			clouds.Cover = numLerp(clouds.Cover, target.cloudCover, alpha)
@@ -516,18 +644,29 @@ RunService.RenderStepped:Connect(function(dt: number)
 		end
 
 		local tier = GameConfig.GraphicsTiers[activeGraphics] or GameConfig.GraphicsTiers.HDBalanced
-		sunRays.Intensity = numLerp(sunRays.Intensity, target.sunRaysIntensity, alpha)
-		bloom.Intensity = numLerp(bloom.Intensity, target.bloomIntensity * tier.bloomScale, alpha)
+		local desiredRays = math.max(0, target.sunRaysIntensity + areaMood.raysDelta)
+		local bloomAreaScale = if isSmoothTier then 0.35 else 1.0
+		local desiredBloom = math.max(0.18, (target.bloomIntensity + areaMood.bloomDelta * bloomAreaScale) * tier.bloomScale)
 
-		-- Water blends sky mood + active season water tint
-		local desiredWater = colorLerp(target.waterColor, seasonDef.waterTint, 0.45)
+		sunRays.Intensity = numLerp(sunRays.Intensity, desiredRays, alpha)
+		bloom.Intensity = numLerp(bloom.Intensity, desiredBloom, alpha)
+
+		-- Water preserves distinct Ocean / River / Emerald Lagoon / Hot Spring identity blended gently with sky/season
+		local skySeasonWater = colorLerp(target.waterColor, seasonDef.waterTint, 0.45)
+		local desiredWater = colorLerp(localWaterCol, skySeasonWater, 0.28)
 		terrain.WaterColor = colorLerp(terrain.WaterColor, desiredWater, alpha)
+		terrain.WaterTransparency = numLerp(terrain.WaterTransparency, localWaterTrans, alpha)
+		terrain.WaterWaveSize = numLerp(terrain.WaterWaveSize, localWaveSize * (if isSmoothTier then 0.75 else 1.0), alpha)
+		terrain.WaterWaveSpeed = numLerp(terrain.WaterWaveSpeed, localWaveSpeed, alpha)
+		terrain.WaterReflectance = if isSmoothTier then 0.78 else 1.0
 
 		local filter = if photoMode then findFilter(photoFilterId) else GameConfig.PhotoFilters[1]
-		grading.Contrast = numLerp(grading.Contrast, filter.contrast, alpha)
+		local desiredContrast = filter.contrast + (if photoMode then 0 else areaMood.contrastDelta)
+		local desiredTint = if photoMode then filter.tint else colorLerp(filter.tint, areaMood.ccTint, 0.65)
+		grading.Contrast = numLerp(grading.Contrast, desiredContrast, alpha)
 		grading.Saturation = numLerp(grading.Saturation, filter.saturation, alpha)
 		grading.Brightness = numLerp(grading.Brightness, filter.brightness, alpha)
-		grading.TintColor = colorLerp(grading.TintColor, filter.tint, alpha)
+		grading.TintColor = colorLerp(grading.TintColor, desiredTint, alpha)
 
 		if photoMode then
 			dof.FarIntensity = numLerp(dof.FarIntensity, photoBlur * 0.85, alpha)
@@ -540,8 +679,29 @@ RunService.RenderStepped:Connect(function(dt: number)
 		end
 	end)
 
+	-- Dynamic client-side warm lantern pools matching local ClockTime & mobile tier
+	if now - lastLanternUpdate >= 0.35 then
+		lastLanternUpdate = now
+		if #lanternLights == 0 then
+			scanLanternLights()
+		end
+		local ct = Lighting.ClockTime
+		local isNight = (ct >= 19.0 or ct <= 5.8)
+		local isDim = (ct >= 16.8 or ct <= 7.2)
+		local lBright = if isNight then 3.2 elseif isDim then 2.35 else 0.45
+		local baseRange = if isNight then 36 elseif isDim then 30 else 16
+		local lRange = if isSmoothTier then baseRange * 0.78 else baseRange
+		local lColor = Color3.fromRGB(255, 190, 108)
+		for _, pl in ipairs(lanternLights) do
+			if pl.Parent then
+				pl.Brightness = lBright
+				pl.Range = lRange
+				pl.Color = lColor
+			end
+		end
+	end
+
 	-- Seasonal & Weather Particles following camera
-	local cam = Workspace.CurrentCamera
 	if cam then
 		local tier = GameConfig.GraphicsTiers[activeGraphics] or GameConfig.GraphicsTiers.HDBalanced
 		local rateScale = tier.particleRateScale

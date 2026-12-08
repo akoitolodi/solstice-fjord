@@ -10,7 +10,9 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local localPlayer = Players.LocalPlayer
-local clientBus = ReplicatedStorage:WaitForChild("ClientBus") :: BindableEvent
+local Modules = ReplicatedStorage:WaitForChild("Modules", 15)
+local InteractionRegistry = require(Modules:WaitForChild("InteractionRegistry"))
+local clientBus = InteractionRegistry.WaitForChildSafe(ReplicatedStorage, "ClientBus", 15) :: BindableEvent
 
 local cameraMode: "Third" | "First" = "Third"
 local photoActive = false
@@ -19,6 +21,11 @@ local photoYaw = math.rad(-55)
 local photoPitch = math.rad(12)
 local photoDist = 14
 local targetFOV = 68
+
+local glideActive = false
+local glidePlayed = false
+local glideStart = 0.0
+local GLIDE_DURATION = 2.6
 
 local activeTouches: { [InputObject]: Vector2 } = {}
 local lastPinchDist: number? = nil
@@ -39,7 +46,22 @@ local function applyViewDistances()
 	end
 end
 
+local function stopArrivalGlide()
+	if not glideActive then
+		return
+	end
+	glideActive = false
+	local cam = Workspace.CurrentCamera
+	if cam and not photoActive then
+		cam.CameraType = Enum.CameraType.Custom
+	end
+	if not photoActive then
+		applyViewDistances()
+	end
+end
+
 local function enterPhotoMode()
+	stopArrivalGlide()
 	local cam = Workspace.CurrentCamera
 	if not cam then
 		return
@@ -67,6 +89,7 @@ local function enterPhotoMode()
 end
 
 local function exitPhotoMode()
+	stopArrivalGlide()
 	if not photoActive then
 		clientBus:Fire({ type = "PhotoModeState", active = false })
 		return
@@ -95,12 +118,23 @@ clientBus.Event:Connect(function(msg: any)
 		return
 	end
 	if msg.type == "ToggleCameraView" then
+		stopArrivalGlide()
 		if photoActive then
 			exitPhotoMode()
 		end
 		cameraMode = if cameraMode == "Third" then "First" else "Third"
 		applyViewDistances()
 		clientBus:Fire({ type = "CameraViewChanged", mode = cameraMode })
+	elseif msg.type == "StartArrivalGlide" then
+		if not glidePlayed and not photoActive and not InteractionRegistry.TestMode then
+			glidePlayed = true
+			glideActive = true
+			glideStart = os.clock()
+			local cam = Workspace.CurrentCamera
+			if cam then
+				cam.CameraType = Enum.CameraType.Scriptable
+			end
+		end
 	elseif msg.type == "EnterPhotoMode" then
 		enterPhotoMode()
 	elseif msg.type == "ExitPhotoMode" then
@@ -111,6 +145,11 @@ clientBus.Event:Connect(function(msg: any)
 end)
 
 UserInputService.InputBegan:Connect(function(input: InputObject, gameProcessed: boolean)
+	if glideActive and not gameProcessed then
+		if input.UserInputType == Enum.UserInputType.MouseButton2 or input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.Keyboard then
+			stopArrivalGlide()
+		end
+	end
 	if not photoActive or gameProcessed then
 		return
 	end
@@ -177,6 +216,27 @@ RunService.RenderStepped:Connect(function(dt: number)
 	end
 	local char = localPlayer.Character
 	local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+
+	if glideActive and not photoActive then
+		if (hum and hum.MoveDirection.Magnitude > 0.05) or InteractionRegistry.TestMode then
+			stopArrivalGlide()
+		else
+			local t = math.clamp((os.clock() - glideStart) / GLIDE_DURATION, 0, 1)
+			local u = 1 - (1 - t) ^ 3
+			local eyeStart = Vector3.new(14, 46, 74)
+			local eyeEnd = Vector3.new(2, 39.5, 69)
+			local lookStart = Vector3.new(-18, 35.5, 2)
+			local lookEnd = Vector3.new(-10, 35.5, 10)
+			cam.CameraType = Enum.CameraType.Scriptable
+			cam.CFrame = CFrame.lookAt(eyeStart:Lerp(eyeEnd, u), lookStart:Lerp(lookEnd, u))
+			cam.FieldOfView = 68
+			if t >= 1 then
+				stopArrivalGlide()
+			end
+			return
+		end
+	end
 
 	if photoActive and root then
 		local focus = root.Position + Vector3.new(0, 2.2, 0)

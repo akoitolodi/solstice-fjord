@@ -430,18 +430,9 @@ function WorldBuilder.Setup(onBoatRequested: (Player, string) -> (), onGliderReq
 			end
 		end
 	end
-	if #lanternLights > 0 then
-		task.spawn(function()
-			while true do
-				local ct = Lighting.ClockTime
-				local isDim = (ct >= 17.35 or ct <= 6.8)
-				local targetBright = if isDim then 2.2 else 0.35
-				for _, pl in ipairs(lanternLights) do
-					pl.Brightness = targetBright
-				end
-				task.wait(1.5)
-			end
-		end)
+	for _, pl in ipairs(lanternLights) do
+		pl.Brightness = 2.4
+		pl.Range = 30
 	end
 end
 
