@@ -18,7 +18,7 @@ export type AssetSlotDef = {
 	maxLightBrightness: number,
 }
 
-AssetCatalog.MAX_ADDED_PARTS = 1500
+AssetCatalog.MAX_ADDED_PARTS = 5500
 
 AssetCatalog.SlotOrder = {
 	"PineTree_A",
@@ -41,10 +41,10 @@ AssetCatalog.SlotOrder = {
 
 AssetCatalog.Slots = {
 	PineTree_A = {
-		id = 0,
+		id = 12222801118,
 		category = "Tree",
-		minHeight = 28,
-		maxHeight = 45,
+		minHeight = 24,
+		maxHeight = 38,
 		embedDepth = 1.4,
 		collision = "TrunkOnly",
 		castShadow = true,
@@ -53,10 +53,10 @@ AssetCatalog.Slots = {
 		maxLightBrightness = 0,
 	},
 	PineTree_B = {
-		id = 0,
+		id = 12222801118,
 		category = "Tree",
-		minHeight = 28,
-		maxHeight = 45,
+		minHeight = 24,
+		maxHeight = 38,
 		embedDepth = 1.4,
 		collision = "TrunkOnly",
 		castShadow = true,

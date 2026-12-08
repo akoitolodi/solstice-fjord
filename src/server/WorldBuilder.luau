@@ -202,24 +202,41 @@ local function setupSignpostGuis(worldFolder: Instance)
 					sg.Face = face
 					sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
 					sg.PixelsPerStud = 36
-					sg.LightInfluence = 0.65
+					sg.LightInfluence = 0.55
 					sg.Parent = desc
+
+					local frame = Instance.new("Frame")
+					frame.Size = UDim2.fromScale(0.92, 0.86)
+					frame.Position = UDim2.fromScale(0.04, 0.07)
+					frame.BackgroundColor3 = Color3.fromRGB(34, 24, 18)
+					frame.BackgroundTransparency = 0.22
+					frame.BorderSizePixel = 0
+					frame.Parent = sg
+
+					local corner = Instance.new("UICorner")
+					corner.CornerRadius = UDim.new(0.08, 0)
+					corner.Parent = frame
 
 					local lbl = Instance.new("TextLabel")
 					lbl.Size = UDim2.fromScale(1, 1)
 					lbl.BackgroundTransparency = 1
 					lbl.Font = Enum.Font.Nunito
+					pcall(function()
+						lbl.FontFace = Font.new("rbxasset://fonts/families/Nunito.json", Enum.FontWeight.Bold)
+					end)
 					lbl.Text = textVal.Value
-					lbl.TextColor3 = Color3.fromRGB(250, 242, 224)
+					lbl.TextColor3 = Color3.fromRGB(252, 244, 226)
+					lbl.TextStrokeColor3 = Color3.fromRGB(20, 14, 10)
+					lbl.TextStrokeTransparency = 0.55
 					lbl.TextScaled = true
 					lbl.TextWrapped = true
-					lbl.Parent = sg
+					lbl.Parent = frame
 
 					local pad = Instance.new("UIPadding")
-					pad.PaddingLeft = UDim.new(0.08, 0)
-					pad.PaddingRight = UDim.new(0.08, 0)
-					pad.PaddingTop = UDim.new(0.10, 0)
-					pad.PaddingBottom = UDim.new(0.10, 0)
+					pad.PaddingLeft = UDim.new(0.06, 0)
+					pad.PaddingRight = UDim.new(0.06, 0)
+					pad.PaddingTop = UDim.new(0.08, 0)
+					pad.PaddingBottom = UDim.new(0.08, 0)
 					pad.Parent = lbl
 				end
 			end
@@ -453,27 +470,126 @@ local function createFireflies(fxFolder: Instance)
 	flies.Parent = campAnchor
 end
 
-local function setupCampfires(fxFolder: Instance, onCampfireToggled: ((Player) -> ())?)
-	for _, cfDef in ipairs(WorldLayout.Campfires) do
-		local firePart = makeAnchor(fxFolder, cfDef.id .. "_FX", cfDef.position)
+local function setupCampfires(worldFolder: Instance?, fxFolder: Instance, onCampfireToggled: ((Player) -> ())?)
+	local fireMeta: { [string]: { modelName: string, groundSnap: boolean, fxOffsetY: number } } = {
+		PineCampFire = { modelName = "CampFirePit", groundSnap = true, fxOffsetY = 0.65 },
+		CoveDriftwoodFire = { modelName = "CoveFirePit", groundSnap = true, fxOffsetY = 0.65 },
+		TimberlineBrazier = { modelName = "TimberlineBrazierModel", groundSnap = false, fxOffsetY = 0.0 },
+		FrostpeakHearth = { modelName = "FrostpeakHearthModel", groundSnap = false, fxOffsetY = 0.0 },
+	}
+	local rayParams = RaycastParams.new()
+	rayParams.FilterType = Enum.RaycastFilterType.Include
+	rayParams.FilterDescendantsInstances = { Workspace.Terrain }
+	rayParams.IgnoreWater = false
+
+	local campfireLights: { { light: PointLight, isLit: () -> boolean, phase: number } } = {}
+
+	for idx, cfDef in ipairs(WorldLayout.Campfires) do
+		local meta = fireMeta[cfDef.id]
+		local pitModel = if worldFolder and meta then worldFolder:FindFirstChild(meta.modelName, true) else nil
+		local firePos = cfDef.position
+
+		if meta and meta.groundSnap then
+			local res = Workspace:Raycast(Vector3.new(cfDef.position.X, 340, cfDef.position.Z), Vector3.new(0, -420, 0), rayParams)
+			if res then
+				firePos = Vector3.new(cfDef.position.X, res.Position.Y + meta.fxOffsetY, cfDef.position.Z)
+				if pitModel and pitModel:IsA("Model") then
+					local lowestY = math.huge
+					for _, d in ipairs(pitModel:GetDescendants()) do
+						if d:IsA("BasePart") then
+							local b = partWorldBottomY(d)
+							if b < lowestY then
+								lowestY = b
+							end
+						end
+					end
+					if lowestY < math.huge then
+						local deltaY = (res.Position.Y - 0.18) - lowestY
+						if math.abs(deltaY) > 0.05 then
+							local offset = Vector3.new(0, deltaY, 0)
+							for _, d in ipairs(pitModel:GetDescendants()) do
+								if d:IsA("BasePart") then
+									d.CFrame = d.CFrame + offset
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+
+		local emberCoals: { { part: BasePart, litColor: Color3 } } = {}
+		if pitModel then
+			for _, d in ipairs(pitModel:GetDescendants()) do
+				if d:IsA("BasePart") and string.find(d.Name, "^EmberCoal_") then
+					table.insert(emberCoals, { part = d, litColor = d.Color })
+				end
+			end
+		end
+
+		local firePart = makeAnchor(fxFolder, cfDef.id .. "_FX", firePos)
+		firePart.Size = Vector3.new(2.2, 1.4, 2.2)
+
 		local fire = Instance.new("Fire")
-		fire.Size = 3.6
-		fire.Heat = 4.5
-		fire.Color = Color3.fromRGB(255, 168, 72)
-		fire.SecondaryColor = Color3.fromRGB(255, 108, 36)
+		fire.Size = 2.1
+		fire.Heat = 3.2
+		fire.Color = Color3.fromRGB(255, 184, 82)
+		fire.SecondaryColor = Color3.fromRGB(240, 88, 24)
 		fire.Parent = firePart
+
+		local flameTongues = Instance.new("ParticleEmitter")
+		flameTongues.Name = "FlameTongues"
+		flameTongues.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 224, 120)),
+			ColorSequenceKeypoint.new(0.45, Color3.fromRGB(255, 142, 46)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(196, 52, 18)),
+		})
+		flameTongues.LightEmission = 0.95
+		flameTongues.Size = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.75),
+			NumberSequenceKeypoint.new(0.35, 1.15),
+			NumberSequenceKeypoint.new(1, 0.15),
+		})
+		flameTongues.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.45),
+			NumberSequenceKeypoint.new(0.25, 0.15),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		flameTongues.Lifetime = NumberRange.new(0.45, 0.85)
+		flameTongues.Rate = 16
+		flameTongues.Speed = NumberRange.new(1.6, 3.2)
+		flameTongues.SpreadAngle = Vector2.new(14, 14)
+		flameTongues.RotSpeed = NumberRange.new(-60, 60)
+		flameTongues.EmissionDirection = Enum.NormalId.Top
+		flameTongues.Parent = firePart
 
 		local sparks = Instance.new("ParticleEmitter")
 		sparks.Name = "WarmEmbers"
 		sparks.Color = ColorSequence.new(Color3.fromRGB(255, 196, 98))
 		sparks.LightEmission = 1
-		sparks.Size = NumberSequence.new(0.18, 0.02)
+		sparks.Size = NumberSequence.new(0.16, 0.02)
 		sparks.Lifetime = NumberRange.new(1.4, 2.8)
 		sparks.Rate = 7
 		sparks.Speed = NumberRange.new(2.2, 4.2)
 		sparks.SpreadAngle = Vector2.new(22, 22)
 		sparks.EmissionDirection = Enum.NormalId.Top
 		sparks.Parent = firePart
+
+		local smoke = Instance.new("ParticleEmitter")
+		smoke.Name = "WoodSmoke"
+		smoke.Color = ColorSequence.new(Color3.fromRGB(168, 162, 158))
+		smoke.Size = NumberSequence.new(0.8, 3.4)
+		smoke.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.92),
+			NumberSequenceKeypoint.new(0.3, 0.80),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		smoke.Lifetime = NumberRange.new(2.8, 4.6)
+		smoke.Rate = 4
+		smoke.Speed = NumberRange.new(1.8, 3.0)
+		smoke.SpreadAngle = Vector2.new(16, 16)
+		smoke.EmissionDirection = Enum.NormalId.Top
+		smoke.Parent = firePart
 
 		local light = Instance.new("PointLight")
 		light.Color = Color3.fromRGB(255, 174, 92)
@@ -482,16 +598,46 @@ local function setupCampfires(fxFolder: Instance, onCampfireToggled: ((Player) -
 		light.Shadows = true
 		light.Parent = firePart
 
-		local prompt = makePrompt(firePart, "Extinguish Fire", cfDef.name, 10, Enum.KeyCode.F)
 		local lit = true
+		table.insert(campfireLights, {
+			light = light,
+			isLit = function()
+				return lit
+			end,
+			phase = idx * 1.7,
+		})
+
+		local prompt = makePrompt(firePart, "Extinguish Fire", cfDef.name, 10, Enum.KeyCode.F)
 		prompt.Triggered:Connect(function(player: Player)
 			lit = not lit
 			fire.Enabled = lit
+			flameTongues.Enabled = lit
 			sparks.Enabled = lit
+			smoke.Enabled = lit
 			light.Enabled = lit
+			for _, coal in ipairs(emberCoals) do
+				if lit then
+					coal.part.Material = Enum.Material.Neon
+					coal.part.Color = coal.litColor
+				else
+					coal.part.Material = Enum.Material.Slate
+					coal.part.Color = Color3.fromRGB(58, 52, 50)
+				end
+			end
 			prompt.ActionText = if lit then "Extinguish Fire" else "Kindle Fire"
 			if onCampfireToggled then
 				onCampfireToggled(player)
+			end
+		end)
+	end
+
+	if #campfireLights > 0 then
+		RunService.Heartbeat:Connect(function()
+			local t = os.clock()
+			for _, entry in ipairs(campfireLights) do
+				if entry.isLit() then
+					entry.light.Brightness = 2.0 + 0.22 * math.sin(t * 7.2 + entry.phase) + 0.10 * math.sin(t * 13.1 + entry.phase)
+				end
 			end
 		end)
 	end
@@ -563,7 +709,7 @@ function WorldBuilder.Setup(
 	createWaterfallAndShoreFX(fxFolder)
 	createHotSpringSteam(fxFolder)
 	createFireflies(fxFolder)
-	setupCampfires(fxFolder, onCampfireToggled)
+	setupCampfires(worldFolder, fxFolder, onCampfireToggled)
 
 	for _, dock in ipairs(WorldLayout.BoatDocks) do
 		local anchor = makeAnchor(fxFolder, dock.id .. "_Prompt", dock.promptPos)

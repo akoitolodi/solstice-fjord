@@ -121,7 +121,7 @@ WorldLayout.Landmarks = {
 		"A turquoise alpine pool plunges down mossy granite ledges, filling the canyon air with cool silver mist.",
 		19,
 		Vector3.new(146, 19.2, 24),
-		Vector3.new(144, 22.5, 22),
+		Vector3.new(144, 24.0, 22),
 		Vector3.new(134, 18, -10),
 		44,
 		"Waterfall"
@@ -145,7 +145,7 @@ WorldLayout.Landmarks = {
 		"Where emerald pines yield to powdered granite and frost-tipped branches overlooking the entire fjord valley.",
 		74,
 		Vector3.new(-38, 74, -148),
-		Vector3.new(-36, 77.5, -140),
+		Vector3.new(-36, 79.5, -140),
 		Vector3.new(-90, 52, -60),
 		38,
 		"Alpine"
@@ -157,7 +157,7 @@ WorldLayout.Landmarks = {
 		"Steaming azure mineral water nestled between quiet snowdrifts and a warm A-frame timber lodge.",
 		118,
 		Vector3.new(58, 118, -226),
-		Vector3.new(60, 121.5, -210),
+		Vector3.new(60, 123.0, -210),
 		Vector3.new(44, 118, -222),
 		40,
 		"Alpine"
@@ -169,7 +169,7 @@ WorldLayout.Landmarks = {
 		"Crisp high-altitude silence crowned by glacier ice and a timber launch ramp above the clouds and sea.",
 		162,
 		Vector3.new(164, 162, -268),
-		Vector3.new(164, 165.5, -256),
+		Vector3.new(164, 167.0, -256),
 		Vector3.new(60, 120, -120),
 		42,
 		"Glacier"
@@ -243,8 +243,8 @@ WorldLayout.GliderPad = {
 WorldLayout.Campfires = {
 	{ id = "PineCampFire", name = "Pine Camp Bonfire", position = Vector3.new(82, 16.4, 114) },
 	{ id = "CoveDriftwoodFire", name = "Golden Cove Fire", position = Vector3.new(-92, 3.6, 70) },
-	{ id = "TimberlineBrazier", name = "Timberline Brazier", position = Vector3.new(-38, 75.2, -148) },
-	{ id = "FrostpeakHearth", name = "Frostpeak Lodge Hearth", position = Vector3.new(70, 119.8, -222) },
+	{ id = "TimberlineBrazier", name = "Timberline Brazier", position = Vector3.new(-38.8, 78.2, -148) },
+	{ id = "FrostpeakHearth", name = "Frostpeak Lodge Hearth", position = Vector3.new(70, 121.2, -216.0) },
 } :: { CampfireDef }
 
 return WorldLayout

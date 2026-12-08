@@ -473,6 +473,94 @@ def build_bench(parent: ET.Element, name: str, x: float, y: float, z: float, yaw
     make_part(m, "LegR", (0.4, 1.15, 1.4), off(2.0, 0.58, 0), (54, 58, 64), "Metal")
 
 
+def build_campfire_structure(parent: ET.Element, name: str, x: float, y: float, z: float, style: str = "stone_ring"):
+    fm = make_model(parent, name)
+    log_cfgs = [
+        (0.0, 0.0, 0.0, 0.92, 0.25, 0.35),
+        (0.0, 0.0, 0.0, 0.92, 1.82, -0.35),
+        (0.0, 0.0, 0.0, -0.92, 0.98, 0.32),
+        (0.0, 0.0, 0.0, -0.92, 2.55, -0.32),
+    ]
+    coal_offsets = [
+        (-0.42, 0.0, -0.22),
+        (0.38, 0.0, 0.26),
+        (-0.18, 0.0, 0.44),
+        (0.45, 0.0, -0.36),
+        (0.0, 0.0, 0.02),
+    ]
+
+    if style == "brazier":
+        bowl_y = y + 1.05
+        for idx, (lx, lz) in enumerate([(-1.05, -1.05), (1.05, -1.05), (1.05, 1.05), (-1.05, 1.05)], start=1):
+            ang = math.atan2(lz, lx)
+            make_part(
+                fm,
+                f"BrazierLeg_{idx}",
+                (0.28, 1.35, 0.28),
+                cframe_from_euler(x + lx, y + 0.62, z + lz, -0.14 * math.sin(ang), ang, 0.14 * math.cos(ang)),
+                (42, 46, 52),
+                "Metal",
+            )
+        make_vertical_cylinder(fm, "BrazierBowl", 3.2, 0.72, x, bowl_y, z, (46, 50, 56), "Metal")
+        make_vertical_cylinder(fm, "BrazierRim", 3.55, 0.20, x, y + 1.42, z, (56, 60, 68), "Metal")
+        make_vertical_cylinder(fm, "AshBed", 2.7, 0.18, x, y + 1.44, z, (46, 44, 46), "Slate", can_collide=False, cast_shadow=False)
+        log_y, coal_y = y + 1.82, y + 1.56
+    elif style == "hearth":
+        make_part(fm, "HearthPlinth", (4.2, 0.55, 4.2), cframe_from_euler(x, y + 0.28, z), (106, 112, 120), "Granite")
+        for i in range(8):
+            ang = i * (math.pi / 4.0)
+            make_part(
+                fm,
+                f"HearthStone_{i+1}",
+                (1.18, 0.78, 0.98),
+                cframe_from_euler(x + math.cos(ang) * 1.85, y + 0.72, z + math.sin(ang) * 1.85, 0.0, ang, 0.0),
+                (118, 124, 132) if i % 2 == 0 else (102, 108, 116),
+                "Granite",
+            )
+        make_part(fm, "IronGrate", (2.2, 0.14, 2.2), cframe_from_euler(x, y + 0.62, z), (46, 50, 56), "Metal", can_collide=False)
+        make_vertical_cylinder(fm, "AshBed", 2.8, 0.18, x, y + 0.58, z, (46, 44, 46), "Slate", can_collide=False, cast_shadow=False)
+        log_y, coal_y = y + 0.98, y + 0.74
+    else:
+        make_vertical_cylinder(fm, "AshBed", 3.8, 0.22, x, y + 0.10, z, (46, 44, 46), "Slate", can_collide=False, cast_shadow=False)
+        for i in range(8):
+            ang = i * (math.pi / 4.0)
+            make_part(
+                fm,
+                f"RingRock_{i+1}",
+                (1.25, 0.85, 1.05),
+                cframe_from_euler(x + math.cos(ang) * 2.15, y + 0.34, z + math.sin(ang) * 2.15, 0.08 * ((i % 2) * 2 - 1), ang + 0.4, 0.0),
+                (104, 108, 114) if i % 2 == 0 else (92, 96, 102),
+                "Rock",
+            )
+        log_y, coal_y = y + 0.58, y + 0.26
+
+    for idx, (_, _, _, tx, ry, tz) in enumerate(log_cfgs, start=1):
+        ox = math.cos(ry) * 0.28
+        oz = math.sin(ry) * 0.28
+        make_part(
+            fm,
+            f"FireLog_{idx}",
+            (0.42, 0.38, 2.5),
+            cframe_from_euler(x + ox, log_y, z + oz, tx, ry, tz),
+            (56, 38, 28),
+            "Wood",
+            can_collide=False,
+        )
+
+    for idx, (cx_o, _, cz_o) in enumerate(coal_offsets, start=1):
+        col = (255, 126, 36) if idx % 2 == 1 else (255, 174, 64)
+        make_part(
+            fm,
+            f"EmberCoal_{idx}",
+            (0.48, 0.28, 0.44),
+            cframe_from_euler(x + cx_o, coal_y, z + cz_o, 0.12 * idx, idx * 0.7, -0.08),
+            col,
+            "Neon",
+            can_collide=False,
+            cast_shadow=False,
+        )
+
+
 def build_faceted_boulder(parent: ET.Element, name: str, x: float, y: float, z: float, scale: float, color: Tuple[int, int, int], mat: str, rng: random.Random):
     bm = make_model(parent, name)
     make_part(
@@ -611,17 +699,7 @@ def build_golden_cove(world_root: ET.Element):
     build_bench(cm, "PierBench", -158.0, 4.6, 54.0, yaw=math.radians(-90))
 
     fire_y = terrain_height_at(-92.0, 70.0)
-    rng = random.Random(77)
-    for i in range(8):
-        ang = i * (math.pi / 4.0)
-        make_part(
-            cm,
-            f"CoveFireRock_{i+1}",
-            (1.15, 0.8, 1.0),
-            cframe_from_euler(-92.0 + math.cos(ang) * 2.2, fire_y + 0.25, 70.0 + math.sin(ang) * 2.2, 0, rng.uniform(0, 6.28), 0),
-            (104, 108, 114),
-            "Rock",
-        )
+    build_campfire_structure(cm, "CoveFirePit", -92.0, fire_y, 70.0, "stone_ring")
     build_bench(cm, "BeachDriftBench1", -87.0, fire_y, 73.5, yaw=math.radians(-135))
     build_bench(cm, "BeachDriftBench2", -97.0, fire_y, 73.5, yaw=math.radians(135))
 
@@ -662,11 +740,13 @@ def build_headland_lighthouse(world_root: ET.Element):
 
 def build_waterfall_and_camp(world_root: ET.Element):
     wm = make_model(world_root, "WaterfallBasinProps")
-    make_part(wm, "LagoonViewDeck", (14.0, 1.0, 12.0), cframe_from_euler(146.0, 19.2, 18.0), (138, 94, 58), "WoodPlanks")
-    make_vertical_cylinder(wm, "LagoonPierL", 1.1, 10.0, 140.0, 14.5, 13.0, (88, 60, 40), "Wood")
-    make_vertical_cylinder(wm, "LagoonPierR", 1.1, 10.0, 152.0, 14.5, 13.0, (88, 60, 40), "Wood")
-    build_bench(wm, "LagoonBench", 143.0, 19.7, 21.0, yaw=math.pi)
-    build_lantern_post(wm, "LagoonLantern", 151.0, 19.7, 21.0, 5.5)
+    make_part(wm, "LagoonDeckBase", (13.2, 3.0, 11.2), cframe_from_euler(146.0, 18.8, 18.0), (104, 108, 114), "Cobblestone")
+    make_part(wm, "LagoonViewDeck", (14.0, 1.2, 12.0), cframe_from_euler(146.0, 20.6, 18.0), (138, 94, 58), "WoodPlanks")
+    make_part(wm, "LagoonStep", (6.0, 0.9, 2.4), cframe_from_euler(146.0, 19.9, 24.8), (126, 84, 50), "WoodPlanks")
+    make_vertical_cylinder(wm, "LagoonPierL", 1.1, 11.0, 140.0, 15.0, 13.0, (88, 60, 40), "Wood")
+    make_vertical_cylinder(wm, "LagoonPierR", 1.1, 11.0, 152.0, 15.0, 13.0, (88, 60, 40), "Wood")
+    build_bench(wm, "LagoonBench", 143.0, 21.2, 21.0, yaw=math.pi)
+    build_lantern_post(wm, "LagoonLantern", 151.0, 21.2, 21.0, 5.5)
 
     make_part(wm, "RiverGorgeDockDeck", (10.0, 0.9, 14.0), cframe_from_euler(98.0, 2.6, 12.0), (136, 92, 56), "WoodPlanks")
     make_part(wm, "RiverDockStep", (9.0, 0.9, 6.0), cframe_from_euler(98.0, 3.0, 20.0), (126, 84, 50), "WoodPlanks")
@@ -674,9 +754,7 @@ def build_waterfall_and_camp(world_root: ET.Element):
 
     pm = make_model(world_root, "WhisperingPineCamp")
     cx, cy, cz = 82.0, 16.0, 114.0
-    for i in range(8):
-        ang = i * (math.pi / 4.0)
-        make_part(pm, f"CampRock_{i+1}", (1.15, 0.85, 1.0), cframe_from_euler(cx + math.cos(ang) * 2.3, cy + 0.3, cz + math.sin(ang) * 2.3, 0, ang, 0), (108, 112, 118), "Rock")
+    build_campfire_structure(pm, "CampFirePit", cx, cy, cz, "stone_ring")
     build_bench(pm, "CampBench1", cx, cy, cz + 7.2, yaw=0.0)
     build_bench(pm, "CampBench2", cx + 7.2, cy, cz, yaw=math.pi * 0.5)
     build_lantern_post(pm, "CampLantern", cx - 8.5, cy, cz - 6.0, 6.2)
@@ -703,14 +781,36 @@ def build_waterfall_and_camp(world_root: ET.Element):
 def build_alpine_landmarks(world_root: ET.Element):
     tm = make_model(world_root, "TimberlineRest")
     tx, ty, tz = -38.0, 74.0, -148.0
-    make_part(tm, "TimberDeck", (14.0, 1.0, 12.0), cframe_from_euler(tx, ty + 0.4, tz), (126, 86, 56), "WoodPlanks")
-    make_part(tm, "ShelterPillarNW", (1.2, 8.5, 1.2), cframe_from_euler(tx - 5.5, ty + 5.0, tz - 4.5), (96, 64, 42), "Wood")
-    make_part(tm, "ShelterPillarNE", (1.2, 8.5, 1.2), cframe_from_euler(tx + 5.5, ty + 5.0, tz - 4.5), (96, 64, 42), "Wood")
-    make_part(tm, "ShelterPillarSW", (1.2, 8.5, 1.2), cframe_from_euler(tx - 5.5, ty + 5.0, tz + 4.5), (96, 64, 42), "Wood")
-    make_part(tm, "ShelterPillarSE", (1.2, 8.5, 1.2), cframe_from_euler(tx + 5.5, ty + 5.0, tz + 4.5), (96, 64, 42), "Wood")
-    make_part(tm, "ShelterRoofSnowCap", (15.0, 2.2, 13.0), cframe_from_euler(tx, ty + 10.2, tz, math.radians(8), 0, 0), (238, 246, 255), "Marble")
-    build_bench(tm, "TimberlineBench", tx + 3.0, ty + 0.9, tz + 3.0, yaw=math.radians(-25))
-    build_lantern_post(tm, "TimberlineLantern", tx - 5.5, ty + 0.9, tz + 5.5, 5.5)
+    deck_top = ty + 2.5
+    make_part(tm, "TimberFoundation", (14.6, 3.2, 12.6), cframe_from_euler(tx, ty + 0.0, tz), (108, 112, 118), "Granite")
+    make_part(tm, "TimberDeck", (14.8, 1.2, 12.8), cframe_from_euler(tx, ty + 1.9, tz), (136, 92, 58), "WoodPlanks")
+    make_part(tm, "TimberStep1", (6.4, 0.9, 2.2), cframe_from_euler(tx, ty + 1.15, tz + 7.2), (124, 84, 52), "WoodPlanks")
+    make_part(tm, "TimberStep2", (6.4, 0.9, 2.2), cframe_from_euler(tx, ty + 0.35, tz + 9.0), (114, 78, 48), "Cobblestone")
+
+    make_part(tm, "ShelterPillarNW", (1.2, 8.6, 1.2), cframe_from_euler(tx - 5.8, deck_top + 4.3, tz - 4.8), (96, 64, 42), "Wood")
+    make_part(tm, "ShelterPillarNE", (1.2, 8.6, 1.2), cframe_from_euler(tx + 5.8, deck_top + 4.3, tz - 4.8), (96, 64, 42), "Wood")
+    make_part(tm, "ShelterPillarSW", (1.2, 8.6, 1.2), cframe_from_euler(tx - 5.8, deck_top + 4.3, tz + 4.8), (96, 64, 42), "Wood")
+    make_part(tm, "ShelterPillarSE", (1.2, 8.6, 1.2), cframe_from_euler(tx + 5.8, deck_top + 4.3, tz + 4.8), (96, 64, 42), "Wood")
+
+    make_part(tm, "TimberBeamN", (12.8, 0.7, 0.9), cframe_from_euler(tx, deck_top + 8.3, tz - 4.8), (112, 74, 46), "Wood")
+    make_part(tm, "TimberBeamS", (12.8, 0.7, 0.9), cframe_from_euler(tx, deck_top + 8.3, tz + 4.8), (112, 74, 46), "Wood")
+    make_part(tm, "TimberBeamW", (0.9, 0.7, 10.8), cframe_from_euler(tx - 5.8, deck_top + 8.3, tz), (112, 74, 46), "Wood")
+    make_part(tm, "TimberBeamE", (0.9, 0.7, 10.8), cframe_from_euler(tx + 5.8, deck_top + 8.3, tz), (112, 74, 46), "Wood")
+    make_part(tm, "TimberBraceNW", (1.6, 1.6, 0.7), cframe_from_euler(tx - 4.4, deck_top + 7.2, tz - 4.8, 0, math.pi * 0.5, 0), (104, 68, 42), "Wood", can_collide=False, shape="Wedge")
+    make_part(tm, "TimberBraceNE", (1.6, 1.6, 0.7), cframe_from_euler(tx + 4.4, deck_top + 7.2, tz - 4.8, 0, -math.pi * 0.5, 0), (104, 68, 42), "Wood", can_collide=False, shape="Wedge")
+    make_part(tm, "TimberBraceSW", (1.6, 1.6, 0.7), cframe_from_euler(tx - 4.4, deck_top + 7.2, tz + 4.8, 0, math.pi * 0.5, 0), (104, 68, 42), "Wood", can_collide=False, shape="Wedge")
+    make_part(tm, "TimberBraceSE", (1.6, 1.6, 0.7), cframe_from_euler(tx + 4.4, deck_top + 7.2, tz + 4.8, 0, -math.pi * 0.5, 0), (104, 68, 42), "Wood", can_collide=False, shape="Wedge")
+    make_part(tm, "TimberRailNTop", (10.6, 0.35, 0.45), cframe_from_euler(tx, deck_top + 3.0, tz - 4.8), (118, 78, 50), "WoodPlanks")
+    make_part(tm, "TimberRailNMid", (10.6, 0.30, 0.35), cframe_from_euler(tx, deck_top + 1.6, tz - 4.8), (110, 72, 46), "WoodPlanks")
+
+    make_part(tm, "TimberRoofL", (15.6, 0.7, 7.6), cframe_from_euler(tx, deck_top + 9.6, tz - 3.2, math.radians(-22), 0, 0), (94, 64, 44), "RoofShingles")
+    make_part(tm, "TimberRoofR", (15.6, 0.7, 7.6), cframe_from_euler(tx, deck_top + 9.6, tz + 3.2, math.radians(22), 0, 0), (94, 64, 44), "RoofShingles")
+    make_part(tm, "ShelterRoofSnowL", (16.0, 0.55, 7.9), cframe_from_euler(tx, deck_top + 10.15, tz - 3.4, math.radians(-22), 0, 0), (238, 246, 255), "Marble")
+    make_part(tm, "ShelterRoofSnowR", (16.0, 0.55, 7.9), cframe_from_euler(tx, deck_top + 10.15, tz + 3.4, math.radians(22), 0, 0), (238, 246, 255), "Marble")
+
+    build_bench(tm, "TimberlineBench", tx + 3.6, deck_top, tz + 1.8, yaw=math.radians(-55))
+    build_campfire_structure(tm, "TimberlineBrazierModel", tx - 0.8, deck_top, tz, "brazier")
+    build_lantern_post(tm, "TimberlineLantern", tx - 7.8, ty, tz + 6.4, 5.5)
 
     fm = make_model(world_root, "FrostpeakHotSpring")
     for i in range(14):
@@ -718,31 +818,37 @@ def build_alpine_landmarks(world_root: ET.Element):
         rx = 44.0 + math.cos(ang) * 10.8
         rz = -222.0 + math.sin(ang) * 10.8
         make_part(fm, f"PoolRimRock_{i+1}", (4.2, 2.0, 3.6), cframe_from_euler(rx, 117.5, rz, 0.1, -ang, -0.08), (118, 124, 132), "Granite")
-    make_part(fm, "BathhouseDeck", (11.0, 1.0, 9.0), cframe_from_euler(54.0, 118.2, -214.0), (138, 94, 58), "WoodPlanks")
-    build_bench(fm, "SpringBench", 54.0, 118.7, -212.0, yaw=math.radians(135))
-    build_lantern_post(fm, "SpringLantern1", 57.5, 118.7, -217.5, 5.4)
+    make_part(fm, "BathhouseFoundation", (10.6, 3.0, 8.6), cframe_from_euler(54.0, 117.6, -214.0), (108, 112, 118), "Granite")
+    make_part(fm, "BathhouseDeck", (11.0, 1.0, 9.0), cframe_from_euler(54.0, 119.5, -214.0), (138, 94, 58), "WoodPlanks")
+    make_part(fm, "BathhouseStep", (4.6, 0.9, 2.0), cframe_from_euler(48.2, 118.8, -214.0), (124, 84, 52), "WoodPlanks")
+    build_bench(fm, "SpringBench", 54.0, 120.0, -212.0, yaw=math.radians(135))
+    build_lantern_post(fm, "SpringLantern1", 57.5, 120.0, -217.5, 5.4)
     build_lantern_post(fm, "SpringLantern2", 33.5, 118.2, -219.5, 5.4)
 
     lx, ly, lz = 72.0, 118.0, -226.0
-    make_part(fm, "LodgeDeck", (18.0, 1.6, 16.0), cframe_from_euler(lx, ly + 0.7, lz), (124, 84, 52), "WoodPlanks")
-    make_part(fm, "LodgeAFrameL", (16.5, 2.2, 13.0), cframe_from_euler(lx - 4.2, ly + 8.5, lz, 0, 0, math.radians(56)), (96, 62, 42), "Wood")
-    make_part(fm, "LodgeAFrameR", (16.5, 2.2, 13.0), cframe_from_euler(lx + 4.2, ly + 8.5, lz, 0, 0, math.radians(-56)), (96, 62, 42), "Wood")
-    make_part(fm, "LodgeSnowTrimL", (16.2, 0.8, 12.6), cframe_from_euler(lx - 4.9, ly + 9.1, lz, 0, 0, math.radians(56)), (240, 248, 255), "Marble")
-    make_part(fm, "LodgeSnowTrimR", (16.2, 0.8, 12.6), cframe_from_euler(lx + 4.9, ly + 9.1, lz, 0, 0, math.radians(-56)), (240, 248, 255), "Marble")
-    make_part(fm, "LodgeBackWall", (14.0, 12.0, 2.0), cframe_from_euler(lx, ly + 7.0, lz - 6.5), (122, 82, 52), "WoodPlanks")
-    make_part(fm, "LodgeGlowFront", (8.0, 8.0, 0.4), cframe_from_euler(lx, ly + 6.0, lz + 5.8), (255, 208, 136), "Neon", cast_shadow=False)
-    glow_p, _ = make_part(fm, "LodgeWarmPorch", (1.2, 1.2, 1.2), cframe_from_euler(lx, ly + 6.0, lz + 7.2), (255, 206, 130), "Neon", can_collide=False, cast_shadow=False)
+    make_part(fm, "LodgeDeck", (18.0, 3.2, 16.0), cframe_from_euler(lx, ly + 0.6, lz), (124, 84, 52), "WoodPlanks")
+    make_part(fm, "LodgeHearthPorch", (9.0, 3.2, 6.0), cframe_from_euler(70.0, ly + 0.6, -216.0), (124, 84, 52), "WoodPlanks")
+    make_part(fm, "LodgeFrontStep", (5.0, 0.9, 2.2), cframe_from_euler(lx + 4.0, 119.2, lz + 9.0), (124, 84, 52), "WoodPlanks")
+    build_campfire_structure(fm, "FrostpeakHearthModel", 70.0, 120.2, -216.0, "hearth")
+    make_part(fm, "LodgeAFrameL", (16.5, 2.2, 13.0), cframe_from_euler(lx - 4.2, ly + 9.2, lz, 0, 0, math.radians(56)), (96, 62, 42), "Wood")
+    make_part(fm, "LodgeAFrameR", (16.5, 2.2, 13.0), cframe_from_euler(lx + 4.2, ly + 9.2, lz, 0, 0, math.radians(-56)), (96, 62, 42), "Wood")
+    make_part(fm, "LodgeSnowTrimL", (16.2, 0.8, 12.6), cframe_from_euler(lx - 4.9, ly + 9.8, lz, 0, 0, math.radians(56)), (240, 248, 255), "Marble")
+    make_part(fm, "LodgeSnowTrimR", (16.2, 0.8, 12.6), cframe_from_euler(lx + 4.9, ly + 9.8, lz, 0, 0, math.radians(-56)), (240, 248, 255), "Marble")
+    make_part(fm, "LodgeBackWall", (14.0, 12.0, 2.0), cframe_from_euler(lx, ly + 7.7, lz - 6.5), (122, 82, 52), "WoodPlanks")
+    make_part(fm, "LodgeGlowFront", (8.0, 8.0, 0.4), cframe_from_euler(lx, ly + 6.7, lz + 5.8), (255, 208, 136), "Neon", cast_shadow=False)
+    glow_p, _ = make_part(fm, "LodgeWarmPorch", (1.2, 1.2, 1.2), cframe_from_euler(lx, ly + 6.7, lz + 7.2), (255, 206, 130), "Neon", can_collide=False, cast_shadow=False)
     add_point_light(glow_p, "LanternGlow", (255, 198, 122), 2.4, 34.0)
 
     sm = make_model(world_root, "GlacierSummitOverlook")
     sx, sy, sz = 164.0, 162.0, -268.0
-    make_part(sm, "SummitDeck", (20.0, 1.2, 18.0), cframe_from_euler(sx, sy + 0.5, sz), (138, 94, 58), "WoodPlanks")
-    make_part(sm, "WindGlassN", (18.0, 3.6, 0.35), cframe_from_euler(sx, sy + 2.9, sz - 8.6), (206, 232, 248), "Glass", transparency=0.62, cast_shadow=False)
-    make_part(sm, "WindGlassE", (0.35, 3.6, 16.0), cframe_from_euler(sx + 9.6, sy + 2.9, sz), (206, 232, 248), "Glass", transparency=0.62, cast_shadow=False)
-    make_part(sm, "SummitCairnBase", (4.4, 2.4, 4.4), cframe_from_euler(sx + 4.0, sy + 2.3, sz - 4.0), (112, 118, 128), "Granite")
-    make_part(sm, "SummitCairnTop", (2.6, 3.2, 2.6), cframe_from_euler(sx + 4.0, sy + 4.8, sz - 4.0, 0.15, 0.6, -0.1), (206, 236, 250), "Marble", shape="Wedge")
-    build_bench(sm, "SummitBench", sx + 1.0, sy + 1.1, sz - 6.0, yaw=0.0)
-    build_lantern_post(sm, "SummitBeacon", sx + 7.5, sy + 1.1, sz + 6.0, 6.8)
+    make_part(sm, "SummitDeck", (20.0, 3.0, 18.0), cframe_from_euler(sx, sy + 0.5, sz), (138, 94, 58), "WoodPlanks")
+    make_part(sm, "SummitEntryStep", (6.0, 0.9, 2.2), cframe_from_euler(sx, 163.0, sz + 9.8), (124, 84, 52), "WoodPlanks")
+    make_part(sm, "WindGlassN", (18.0, 3.6, 0.35), cframe_from_euler(sx, sy + 3.8, sz - 8.6), (206, 232, 248), "Glass", transparency=0.62, cast_shadow=False)
+    make_part(sm, "WindGlassE", (0.35, 3.6, 16.0), cframe_from_euler(sx + 9.6, sy + 3.8, sz), (206, 232, 248), "Glass", transparency=0.62, cast_shadow=False)
+    make_part(sm, "SummitCairnBase", (4.4, 2.4, 4.4), cframe_from_euler(sx + 4.0, sy + 3.2, sz - 4.0), (112, 118, 128), "Granite")
+    make_part(sm, "SummitCairnTop", (2.6, 3.2, 2.6), cframe_from_euler(sx + 4.0, sy + 5.7, sz - 4.0, 0.15, 0.6, -0.1), (206, 236, 250), "Marble", shape="Wedge")
+    build_bench(sm, "SummitBench", sx + 1.0, sy + 2.0, sz - 6.0, yaw=0.0)
+    build_lantern_post(sm, "SummitBeacon", sx + 7.5, sy + 2.0, sz + 6.0, 6.8)
 
     ramp_cf = cframe_look_at((150.0, 163.0, -264.0), (134.0, 163.2, -256.0))
     make_part(sm, "GliderLaunchDeck", (6.5, 0.9, 14.0), ramp_cf, (158, 110, 68), "WoodPlanks")
@@ -810,9 +916,9 @@ def build_realistic_evergreen(parent: ET.Element, name: str, x: float, y: float,
     )
 
     is_snowy = y >= 72.0
-    n_tiers = 6
-    canopy_start_y = y + above_h * 0.24
-    canopy_end_y = y + above_h * 0.96
+    n_tiers = 4
+    canopy_start_y = y + above_h * 0.22
+    canopy_end_y = y + above_h * 0.90
     step_y = (canopy_end_y - canopy_start_y) / (n_tiers - 1)
     base_yaw = rng.uniform(0, math.pi * 2.0)
     b_idx = 0
@@ -823,47 +929,52 @@ def build_realistic_evergreen(parent: ET.Element, name: str, x: float, y: float,
         s_along = (tier_y - trunk_mid_y) / max(0.5, ay)
         cx = x + ax * s_along
         cz = z + az * s_along
-        span = _lerp(9.2, 2.0, frac ** 0.92) * scale * rng.uniform(0.95, 1.05)
-        depth = span * rng.uniform(0.76, 0.88)
-        thick = step_y * _lerp(1.38, 1.24, frac)
-        is_snow_tier = is_snowy and (t_i >= n_tiers // 2)
+        span = _lerp(9.6, 2.8, frac ** 0.90) * scale * rng.uniform(0.95, 1.05)
+        thick = step_y * _lerp(1.42, 1.28, frac)
+        is_snow_tier = is_snowy and (t_i >= 2)
         col = (224, 236, 248) if is_snow_tier else ((42, 82, 50) if t_i % 2 == 0 else (34, 70, 44))
         mat = "Marble" if is_snow_tier else "LeafyGrass"
-        for sub in range(2):
+        tier_yaw0 = base_yaw + t_i * (math.pi / 3.0)
+        for a_i in range(3):
             b_idx += 1
-            yaw = base_yaw + t_i * 0.48 + sub * (math.pi * 0.25)
-            droop = rng.uniform(-0.08, 0.08)
-            ox = rng.uniform(-0.10, 0.10) * scale * (1.0 - frac * 0.7)
-            oz = rng.uniform(-0.10, 0.10) * scale * (1.0 - frac * 0.7)
+            yaw = tier_yaw0 + a_i * (2.0 * math.pi / 3.0)
+            reach = span * 0.22
+            px = cx - math.sin(yaw) * reach
+            pz = cz - math.cos(yaw) * reach
+            pitch = rng.uniform(-0.05, 0.05)
             make_part(
                 tm,
                 f"EvergreenBough_{b_idx}",
-                (span, thick, depth),
-                cframe_from_euler(cx + ox, tier_y, cz + oz, droop, yaw, -droop),
+                (span * 0.62, thick, span * 0.56),
+                cframe_from_euler(px, tier_y, pz, pitch, yaw, 0.0),
                 col,
                 mat,
                 can_collide=False,
                 cast_shadow=False,
+                shape="Wedge",
                 can_touch=False,
                 can_query=False,
             )
 
-    tip_y = canopy_end_y + step_y * 0.42
+    tip_y = canopy_end_y + step_y * 0.38
     s_tip = (tip_y - trunk_mid_y) / max(0.5, ay)
     tip_col = (224, 236, 248) if is_snowy else (34, 70, 44)
     tip_mat = "Marble" if is_snowy else "LeafyGrass"
-    make_part(
-        tm,
-        f"EvergreenBough_{b_idx + 1}",
-        (1.55 * scale, step_y * 1.15, 1.55 * scale),
-        cframe_from_euler(x + ax * s_tip, tip_y, z + az * s_tip, 0.0, base_yaw + 0.4, 0.0),
-        tip_col,
-        tip_mat,
-        can_collide=False,
-        cast_shadow=False,
-        can_touch=False,
-        can_query=False,
-    )
+    for sp_i in range(2):
+        b_idx += 1
+        make_part(
+            tm,
+            f"EvergreenBough_{b_idx}",
+            (1.7 * scale, step_y * 1.18, 1.7 * scale),
+            cframe_from_euler(x + ax * s_tip, tip_y, z + az * s_tip, 0.0, base_yaw + sp_i * (math.pi * 0.5), 0.0),
+            tip_col,
+            tip_mat,
+            can_collide=False,
+            cast_shadow=False,
+            shape="Wedge",
+            can_touch=False,
+            can_query=False,
+        )
 
 
 def build_realistic_deciduous(
@@ -1219,8 +1330,9 @@ def build_signpost(parent: ET.Element, name: str, x: float, y: float, z: float, 
     cy, sy = math.cos(yaw), math.sin(yaw)
     bx = x + sy * 0.22
     bz = z + cy * 0.22
-    board, _ = make_part(sm, "SignBoard", (4.2, 1.85, 0.28), cframe_from_euler(bx, y + 3.7, bz, 0, yaw, 0), (132, 86, 52), "WoodPlanks")
+    board, _ = make_part(sm, "SignBoard", (4.2, 1.85, 0.28), cframe_from_euler(bx, y + 3.7, bz, 0, yaw, 0), (68, 46, 32), "Wood")
     add_string_value(board, "SignText", label_text)
+    make_part(sm, "SignTrimBottom", (4.4, 0.18, 0.42), cframe_from_euler(bx, y + 2.74, bz, 0, yaw, 0), (88, 58, 38), "Wood")
     make_part(sm, "SignCap", (4.5, 0.24, 0.55), cframe_from_euler(bx, y + 4.7, bz, 0, yaw, 0), (88, 58, 38), "Wood")
 
 

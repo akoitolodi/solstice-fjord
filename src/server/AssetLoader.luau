@@ -296,6 +296,7 @@ local function configureNormalizedParts(
 					or string.find(lowerName, "bough") ~= nil
 				local relY = (inst.Position.Y - bottomY) / math.max(0.5, normSize.Y)
 				if looksLikeCanopyName or relY >= 0.44 then
+					inst.CastShadow = false
 					inst.CanCollide = false
 					inst.CanTouch = false
 					inst.CanQuery = false
@@ -567,81 +568,176 @@ function AssetLoader.LoadAndPlace(worldFolder: Instance)
 		logAsset(string.format("[SF-ASSET] HERO | ChristmasTree_A | count=%d | parts=%d | lights=%d", placedHeroTrees, ctTpl.partCount * placedHeroTrees, ctTpl.lightCount * placedHeroTrees))
 	end
 
-	-- 2. Replace matching procedural Nature trees within budget
-	local replacedNature = 0
+	-- 2. Replace matching procedural Nature trees evenly across 6 geographic zones
+	local ZONE_ANCHORS: { Vector3 } = {
+		Vector3.new(-110, 0, 112),
+		Vector3.new(0, 0, 30),
+		Vector3.new(82, 0, 114),
+		Vector3.new(148, 0, 12),
+		Vector3.new(-38, 0, -148),
+		Vector3.new(80, 0, -230),
+	}
+
+	local function getModelXZ(m: Model): Vector3?
+		local trunk = m:FindFirstChild("Trunk")
+		if trunk and trunk:IsA("BasePart") then
+			return trunk.Position
+		end
+		local bp = m:FindFirstChildWhichIsA("BasePart")
+		if bp then
+			return bp.Position
+		end
+		return nil
+	end
+
+	local function interleaveNatureByZone(models: { Model }): { Model }
+		local buckets: { { { model: Model, distSq: number } } } = {}
+		for zIdx = 1, #ZONE_ANCHORS do
+			buckets[zIdx] = {}
+		end
+		for _, m in ipairs(models) do
+			local pos = getModelXZ(m)
+			if pos then
+				local bestZone = 1
+				local bestDistSq = math.huge
+				for zIdx, anchor in ipairs(ZONE_ANCHORS) do
+					local dx = pos.X - anchor.X
+					local dz = pos.Z - anchor.Z
+					local d2 = dx * dx + dz * dz
+					if d2 < bestDistSq then
+						bestDistSq = d2
+						bestZone = zIdx
+					end
+				end
+				table.insert(buckets[bestZone], { model = m, distSq = bestDistSq })
+			end
+		end
+		for zIdx = 1, #buckets do
+			table.sort(buckets[zIdx], function(a, b)
+				return a.distSq < b.distSq
+			end)
+		end
+		local ordered: { Model } = {}
+		local cursor = 1
+		local remaining = true
+		while remaining do
+			remaining = false
+			for zIdx = 1, #buckets do
+				local item = buckets[zIdx][cursor]
+				if item then
+					table.insert(ordered, item.model)
+					remaining = true
+				end
+			end
+			cursor += 1
+		end
+		return ordered
+	end
+
+	local replacedBroadleaf = 0
+	local replacedPine = 0
 	local replacedDetails = 0
 	local nature = worldFolder:FindFirstChild("Nature")
 	if nature then
-		local natureList = nature:GetChildren()
-		for i, ch in ipairs(natureList) do
-			if addedParts >= AssetCatalog.MAX_ADDED_PARTS then
-				break
-			end
+		local deciduousRaw: { Model } = {}
+		local pineRaw: { Model } = {}
+		local boulderRaw: { Model } = {}
+		for _, ch in ipairs(nature:GetChildren()) do
 			if ch:IsA("Model") then
 				local cname = ch.Name
 				if string.find(cname, "^FjordDeciduous_") then
-					local pos, grp = getExistingTreeCenterAndGroup(ch)
-					if pos then
-						local tpl: TemplateInfo? = nil
-						local slotDef = AssetCatalog.Slots.BroadleafTree_A
-						local tintPink = false
-						if grp == "SpringZone" then
-							if templates.CherryTree_A then
-								tpl = templates.CherryTree_A
-								slotDef = AssetCatalog.Slots.CherryTree_A
-							elseif templates.BroadleafTree_A and not templates.BroadleafTree_A.hasTexturedCanopy then
-								tpl = templates.BroadleafTree_A
-								slotDef = AssetCatalog.Slots.BroadleafTree_A
-								tintPink = true
-							end
-						else
-							tpl = templates.BroadleafTree_A
-							slotDef = AssetCatalog.Slots.BroadleafTree_A
-						end
-						if tpl then
-							local sMul = rng:NextNumber(0.80, 1.20)
-							local yaw = rng:NextNumber(0, math.pi * 2)
-							local tiltX = math.rad(rng:NextNumber(-4, 4))
-							local tiltZ = math.rad(rng:NextNumber(-4, 4))
-							local placed, ok = placeClone(tpl, loadedFolder, "Loaded_" .. cname, pos, sMul, yaw, tiltX, tiltZ, slotDef.embedDepth, true, grp, tintPink)
-							if ok and placed then
-								ch:Destroy()
-								replacedNature += 1
-							end
-						end
-					end
+					table.insert(deciduousRaw, ch)
 				elseif string.find(cname, "^FjordPine_") then
-					local pos, _, approxH = getExistingTreeCenterAndGroup(ch)
-					local tpl = if pos and pos.Y >= 72 and templates.PineTree_B then templates.PineTree_B else templates.PineTree_A
-					local slotDef = if pos and pos.Y >= 72 and templates.PineTree_B then AssetCatalog.Slots.PineTree_B else AssetCatalog.Slots.PineTree_A
-					if pos and tpl then
-						local scaleMul = math.clamp((approxH / 13.5) * rng:NextNumber(0.82, 1.18), 0.72, 1.35)
-						local yaw = rng:NextNumber(0, math.pi * 2)
-						local tiltX = math.rad(rng:NextNumber(-3, 3))
-						local tiltZ = math.rad(rng:NextNumber(-3, 3))
-						local placed, ok = placeClone(tpl, loadedFolder, "Loaded_" .. cname, pos, scaleMul, yaw, tiltX, tiltZ, slotDef.embedDepth, true, "Evergreen", false)
-						if ok and placed then
-							ch:Destroy()
-							replacedNature += 1
-						end
-					end
+					table.insert(pineRaw, ch)
 				elseif string.find(cname, "^FjordBoulder_") then
-					local bp = ch:FindFirstChildWhichIsA("BasePart")
-					local tpl = if templates.Rock_B and i % 3 == 0 then templates.Rock_B else templates.Rock_A
-					local slotDef = if templates.Rock_B and i % 3 == 0 then AssetCatalog.Slots.Rock_B else AssetCatalog.Slots.Rock_A
-					if bp and tpl then
-						local sMul = rng:NextNumber(0.75, 1.25)
-						local yaw = rng:NextNumber(0, math.pi * 2)
-						local placed, ok = placeClone(tpl, loadedFolder, "Loaded_" .. cname, bp.Position, sMul, yaw, 0, 0, slotDef.embedDepth, false, nil, false)
-						if ok and placed then
-							ch:Destroy()
-							replacedNature += 1
-						end
+					table.insert(boulderRaw, ch)
+				end
+			end
+		end
+
+		local deciduousList = interleaveNatureByZone(deciduousRaw)
+		local pineList = interleaveNatureByZone(pineRaw)
+
+		local broadleafCap = addedParts + 2300
+		local stepCount = 0
+		for _, ch in ipairs(deciduousList) do
+			if addedParts >= broadleafCap or addedParts >= AssetCatalog.MAX_ADDED_PARTS then
+				break
+			end
+			local pos, grp = getExistingTreeCenterAndGroup(ch)
+			if pos then
+				local tpl: TemplateInfo? = nil
+				local slotDef = AssetCatalog.Slots.BroadleafTree_A
+				local tintPink = false
+				if grp == "SpringZone" then
+					if templates.CherryTree_A then
+						tpl = templates.CherryTree_A
+						slotDef = AssetCatalog.Slots.CherryTree_A
+					elseif templates.BroadleafTree_A and not templates.BroadleafTree_A.hasTexturedCanopy then
+						tpl = templates.BroadleafTree_A
+						slotDef = AssetCatalog.Slots.BroadleafTree_A
+						tintPink = true
+					end
+				else
+					tpl = templates.BroadleafTree_A
+					slotDef = AssetCatalog.Slots.BroadleafTree_A
+				end
+				if tpl then
+					local sMul = rng:NextNumber(0.80, 1.20)
+					local yaw = rng:NextNumber(0, math.pi * 2)
+					local tiltX = math.rad(rng:NextNumber(-4, 4))
+					local tiltZ = math.rad(rng:NextNumber(-4, 4))
+					local placed, ok = placeClone(tpl, loadedFolder, "Loaded_" .. ch.Name, pos, sMul, yaw, tiltX, tiltZ, slotDef.embedDepth, true, grp, tintPink)
+					if ok and placed then
+						ch:Destroy()
+						replacedBroadleaf += 1
 					end
 				end
 			end
-			if i % 24 == 0 then
+			stepCount += 1
+			if stepCount % 24 == 0 then
 				task.wait()
+			end
+		end
+
+		for _, ch in ipairs(pineList) do
+			if addedParts >= AssetCatalog.MAX_ADDED_PARTS then
+				break
+			end
+			local pos, _, approxH = getExistingTreeCenterAndGroup(ch)
+			local tpl = if pos and pos.Y >= 72 and templates.PineTree_B then templates.PineTree_B else templates.PineTree_A
+			local slotDef = if pos and pos.Y >= 72 and templates.PineTree_B then AssetCatalog.Slots.PineTree_B else AssetCatalog.Slots.PineTree_A
+			if pos and tpl then
+				local scaleMul = math.clamp((approxH / 16.5) * rng:NextNumber(0.82, 1.18), 0.72, 1.32)
+				local yaw = rng:NextNumber(0, math.pi * 2)
+				local tiltX = math.rad(rng:NextNumber(-3, 3))
+				local tiltZ = math.rad(rng:NextNumber(-3, 3))
+				local placed, ok = placeClone(tpl, loadedFolder, "Loaded_" .. ch.Name, pos, scaleMul, yaw, tiltX, tiltZ, slotDef.embedDepth, true, "Evergreen", false)
+				if ok and placed then
+					ch:Destroy()
+					replacedPine += 1
+				end
+			end
+			stepCount += 1
+			if stepCount % 24 == 0 then
+				task.wait()
+			end
+		end
+
+		for idx, ch in ipairs(boulderRaw) do
+			if addedParts >= AssetCatalog.MAX_ADDED_PARTS then
+				break
+			end
+			local bp = ch:FindFirstChildWhichIsA("BasePart")
+			local tpl = if templates.Rock_B and idx % 3 == 0 then templates.Rock_B else templates.Rock_A
+			local slotDef = if templates.Rock_B and idx % 3 == 0 then AssetCatalog.Slots.Rock_B else AssetCatalog.Slots.Rock_A
+			if bp and tpl then
+				local sMul = rng:NextNumber(0.75, 1.25)
+				local yaw = rng:NextNumber(0, math.pi * 2)
+				local placed, ok = placeClone(tpl, loadedFolder, "Loaded_" .. ch.Name, bp.Position, sMul, yaw, 0, 0, slotDef.embedDepth, false, nil, false)
+				if ok and placed then
+					ch:Destroy()
+				end
 			end
 		end
 	end
@@ -723,7 +819,16 @@ function AssetLoader.LoadAndPlace(worldFolder: Instance)
 		info.model:Destroy()
 	end
 
-	logAsset(string.format("[SF-ASSET] SUMMARY | addedParts=%d/%d | replacedNature=%d | replacedDetails=%d", addedParts, AssetCatalog.MAX_ADDED_PARTS, replacedNature, replacedDetails))
+	logAsset(
+		string.format(
+			"[SF-ASSET] SUMMARY | addedParts=%d/%d | replacedBroadleaf=%d | replacedPine=%d | replacedDetails=%d",
+			addedParts,
+			AssetCatalog.MAX_ADDED_PARTS,
+			replacedBroadleaf,
+			replacedPine,
+			replacedDetails
+		)
+	)
 	Workspace:SetAttribute("SolsticeAssetLog", table.concat(assetLogLines, "\n"))
 	Workspace:SetAttribute("AssetsLoaded", true)
 end

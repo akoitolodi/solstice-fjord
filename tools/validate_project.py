@@ -545,11 +545,17 @@ def validate_luau_and_contracts(xml_root: ET.Element):
     for req_p1 in ("AssetCatalog.luau", "AssetLoader.luau"):
         if req_p1 not in sources:
             raise ValidationError(f"Missing Part 1 file: {req_p1}")
+    ac_src = sources.get("AssetCatalog.luau", "")
+    if "12222801118" not in ac_src:
+        raise ValidationError("AssetCatalog.luau missing PineTree_A ID 12222801118")
+    if "MAX_ADDED_PARTS = 5500" not in ac_src:
+        raise ValidationError("AssetCatalog.luau MAX_ADDED_PARTS must be 5500 for whole-map tree replacement")
     al_src = sources.get("AssetLoader.luau", "")
     if "SolsticeAssetLog" not in al_src:
         raise ValidationError("AssetLoader.luau missing SolsticeAssetLog Workspace attribute")
-    if "model.PrimaryPart = nil" not in al_src:
-        raise ValidationError("AssetLoader.luau must clear model.PrimaryPart = nil so WorldPivot controls orientation")
+    for req_al in ("interleaveNatureByZone", "replacedBroadleaf", "replacedPine", "model.PrimaryPart = nil"):
+        if req_al not in al_src:
+            raise ValidationError(f"AssetLoader.luau missing '{req_al}'")
     if "model.PrimaryPart = first" in al_src:
         raise ValidationError("AssetLoader.luau must not assign model.PrimaryPart = first (causes sideways tree tipping)")
     tm_src = sources.get("TerrainMath.luau", "")
@@ -722,7 +728,39 @@ def validate_spatial_and_terrain(xml_root: ET.Element):
             if max_foliage_cy > trunk_top_y + 2.8:
                 raise ValidationError(f"{iname} foliage top floats above trunk top ({max_foliage_cy:.2f} > {trunk_top_y + 2.8:.2f})")
 
-    print(f"[PASS] Terrain & spatial geometry valid (Spawn on Bridgehead, 10 plateaus verified, {bench_count} BenchSeats, {tree_count} multi-bough clear trees, 0 spheres)")
+    for fp_name in ("CampFirePit", "CoveFirePit", "TimberlineBrazierModel", "FrostpeakHearthModel"):
+        fp_el = None
+        for cand in world.findall(".//Item[@class='Model']"):
+            if get_item_name(cand) == fp_name:
+                fp_el = cand
+                break
+        if fp_el is None:
+            raise ValidationError(f"Missing physical firepit model '{fp_name}' in SolsticeWorld")
+        logs = [p for p in fp_el.findall("./Item") if get_item_name(p).startswith("FireLog_")]
+        coals = [p for p in fp_el.findall("./Item") if get_item_name(p).startswith("EmberCoal_")]
+        if len(logs) < 3 or len(coals) < 3:
+            raise ValidationError(f"Firepit '{fp_name}' incomplete: logs={len(logs)}, coals={len(coals)}")
+
+    raised_decks = [
+        ("TimberDeck", -38.0, -148.0),
+        ("BathhouseDeck", 54.0, -214.0),
+        ("LagoonViewDeck", 146.0, 18.0),
+        ("SummitDeck", 164.0, -268.0),
+    ]
+    for deck_name, dx, dz in raised_decks:
+        deck_el = None
+        for cand in world.findall(".//Item[@class='Part']"):
+            if get_item_name(cand) == deck_name:
+                deck_el = cand
+                break
+        if deck_el is None:
+            raise ValidationError(f"Missing raised landmark deck '{deck_name}'")
+        _, deck_top_y, _ = part_y_bounds(deck_el)
+        ty = build_rbxlx.terrain_height_at(dx, dz)
+        if (deck_top_y - ty) < 1.6:
+            raise ValidationError(f"Deck '{deck_name}' clearance too low ({deck_top_y - ty:.2f} < 1.60 above terrain {ty:.2f})")
+
+    print(f"[PASS] Terrain & spatial geometry valid (Spawn on Bridgehead, 10 plateaus verified, {bench_count} BenchSeats, {tree_count} multi-bough clear trees, 4 firepits, 4 raised decks, 0 spheres)")
 
 
 def validate_rojo():
