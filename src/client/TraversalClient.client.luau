@@ -22,6 +22,7 @@ InteractionRegistry.RegisterClientRemote(gliderRemote, "TraversalClient")
 local currentContext: string = "None"
 local glideStartClock = 0
 local glideHeading = 0
+local lastPaddleSound = 0
 
 -- Client kayak movers
 local kayakSeat: VehicleSeat? = nil
@@ -41,6 +42,9 @@ local function setContext(newCtx: string)
 	if currentContext ~= newCtx then
 		currentContext = newCtx
 		clientBus:Fire({ type = "TraversalContext", context = newCtx })
+		if newCtx == "Sitting" then
+			clientBus:Fire({ type = "PlaySitSound" })
+		end
 	end
 end
 
@@ -127,6 +131,7 @@ local function setupGliderMovers(root: BasePart)
 	cleanupGliderMovers()
 	gliderRoot = root
 	glideStartClock = os.clock()
+	clientBus:Fire({ type = "PlayGliderWhoosh" })
 	local _, yaw, _ = root.CFrame:ToEulerAnglesYXZ()
 	glideHeading = yaw
 
@@ -217,6 +222,13 @@ RunService.Heartbeat:Connect(function(dt: number)
 		local throttle = seat.ThrottleFloat
 		local steer = seat.SteerFloat
 		kayakYaw -= steer * dt * 1.45
+		if math.abs(throttle) > 0.15 or math.abs(steer) > 0.15 then
+			local now = os.clock()
+			if now - lastPaddleSound >= 0.92 then
+				lastPaddleSound = now
+				clientBus:Fire({ type = "PlayKayakPaddle" })
+			end
+		end
 
 		local forward = Vector3.new(-math.sin(kayakYaw), 0, -math.cos(kayakYaw))
 		local speed = if throttle >= 0 then throttle * 26 else throttle * 14

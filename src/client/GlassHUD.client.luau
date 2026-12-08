@@ -64,12 +64,14 @@ local currentProfile = {
 		weather = "Clear",
 		graphics = "HDBalanced",
 		audioMuted = false,
+		musicMuted = false,
 		audio = {
 			Ocean = 0.75,
 			River = 0.75,
 			Wind = 0.65,
 			Campfire = 0.80,
 			Chimes = 0.60,
+			Music = 0.18,
 		},
 	},
 }
@@ -1345,6 +1347,27 @@ renderSheet = function()
 			end)
 		end
 
+		local musicMuted = currentProfile.preferences.musicMuted == true
+		local musicMuteBtn = makeButton(
+			sheetBody,
+			if musicMuted then "    Unmute Calm Music" else "    Mute Calm Music",
+			if musicMuted then C_AMBER else C_CARD,
+			0.06,
+			14,
+			22
+		)
+		musicMuteBtn.Size = UDim2.new(1, 0, 0, 38)
+		musicMuteBtn.LayoutOrder = 19
+		musicMuteBtn.TextColor3 = if musicMuted then C_CREAM_TEXT else C_INK
+		IconCatalog.AttachIcon(musicMuteBtn, "MusicNote", 16, if musicMuted then C_CREAM_TEXT else C_INK, 23, Vector2.new(0, 0.5), UDim2.new(0, 14, 0.5, 0))
+		bindButton("Audio_MusicMute", musicMuteBtn, "Sheet", "Audio", nil, function()
+			clientBus:Fire({ type = "PlayUiTap" })
+			local nextMusicMute = not currentProfile.preferences.musicMuted
+			updatePref({ musicMuted = nextMusicMute })
+			clientBus:Fire({ type = "SetMusicMuted", muted = nextMusicMute })
+			scheduleRender()
+		end)
+
 		local muted = currentProfile.preferences.audioMuted == true
 		local muteBtn = makeButton(
 			sheetBody,
@@ -1971,6 +1994,7 @@ InteractionRegistry.Controls = {
 			weather = p.weather,
 			graphics = p.graphics,
 			audioMuted = p.audioMuted,
+			musicMuted = p.musicMuted == true,
 			audio = audioCopy,
 			cameraView = cameraView,
 		}
@@ -1985,6 +2009,7 @@ InteractionRegistry.Controls = {
 			weather = snap.weather,
 			graphics = snap.graphics,
 			audioMuted = snap.audioMuted,
+			musicMuted = snap.musicMuted,
 			audio = snap.audio,
 		})
 		clientBus:Fire({ type = "SetAtmosphere", id = snap.atmosphere })
@@ -1992,6 +2017,7 @@ InteractionRegistry.Controls = {
 		clientBus:Fire({ type = "SetWeather", id = snap.weather })
 		clientBus:Fire({ type = "SetGraphics", id = snap.graphics })
 		clientBus:Fire({ type = "SetAudioMuted", muted = snap.audioMuted })
+		clientBus:Fire({ type = "SetMusicMuted", muted = snap.musicMuted == true })
 		if type(snap.audio) == "table" then
 			for k, v in pairs(snap.audio) do
 				clientBus:Fire({ type = "SetAudioChannel", channel = k, value = v })

@@ -384,6 +384,7 @@ GameConfig.AudioChannels = {
 	{ id = "Wind", label = "Alpine Breeze", defaultVol = 0.65 },
 	{ id = "Campfire", label = "Warm Fire", defaultVol = 0.80 },
 	{ id = "Chimes", label = "Soft Chimes", defaultVol = 0.60 },
+	{ id = "Music", label = "Calm Music", defaultVol = 0.18 },
 }
 
 GameConfig.DefaultPreferences = {
@@ -392,12 +393,14 @@ GameConfig.DefaultPreferences = {
 	weather = "Clear",
 	graphics = "HDBalanced",
 	audioMuted = false,
+	musicMuted = false,
 	audio = {
 		Ocean = 0.75,
 		River = 0.75,
 		Wind = 0.65,
 		Campfire = 0.80,
 		Chimes = 0.60,
+		Music = 0.18,
 	},
 }
 

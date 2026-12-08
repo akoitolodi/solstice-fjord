@@ -481,6 +481,9 @@ local function runFullAudit(): { TestResult }
 		checkRegisteredButton("Audio_" .. ch.id .. "_Minus")
 		checkRegisteredButton("Audio_" .. ch.id .. "_Plus")
 	end
+	checkRegisteredButton("Audio_MusicMute")
+	controls.SelectTab("Audio")
+	waitFrames(1)
 	checkRegisteredButton("Audio_Mute")
 	controls.SelectTab("Audio")
 	waitFrames(1)

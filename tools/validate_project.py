@@ -399,6 +399,25 @@ def validate_luau_and_contracts(xml_root: ET.Element):
     if "AmbientLife.client.luau" not in sources:
         raise ValidationError("Missing src/client/AmbientLife.client.luau")
 
+    # Round 2 Part D Audio gates (Music channel, normalized SoundCatalog, 26 slots & Audio_MusicMute test)
+    cfg_src = sources.get("GameConfig.luau", "")
+    if 'id = "Music"' not in cfg_src:
+        raise ValidationError("GameConfig.AudioChannels missing 'Music' channel")
+    snd_src = sources.get("SoundCatalog.luau", "")
+    if "SoundCatalog.MAX_VOLUME" not in snd_src:
+        raise ValidationError("SoundCatalog.luau missing MAX_VOLUME normalization constant")
+    for req_snd in (
+        "OceanSurfDeep", "OceanSurfFoam", "WindLow", "WindGust",
+        "ForestBirdsDay", "ForestCricketsNight", "RiverRush", "WaterfallSplash", "CampfireCrackle",
+        "MusicDay", "MusicNight", "FootstepGrass", "FootstepWood", "FootstepStone", "FootstepSnow", "FootstepSand",
+        "SitDown", "KayakPaddle", "GliderWhoosh", "ShutterClick", "DiscoveryChime",
+        "MenuOpen", "MenuClose", "UiTap", "WaterSplash", "FishingBite",
+    ):
+        if f"{req_snd} =" not in snd_src:
+            raise ValidationError(f"SoundCatalog.CustomOverrides missing slot '{req_snd}'")
+    if "Audio_MusicMute" not in selftest_src:
+        raise ValidationError("SelfTest.client.luau missing Audio_MusicMute check")
+
     # Check WorldBuilder ProximityPrompt & BenchSeat Sit prompt requirements
     wb_src = sources.get("WorldBuilder.luau", "")
     for req_wb in ("ActionText", "ObjectText", "MaxActivationDistance", "RequiresLineOfSight = false", "BenchSeat", '"Sit"'):

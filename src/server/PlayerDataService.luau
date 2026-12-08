@@ -229,6 +229,14 @@ function PlayerDataService.UpdatePreferences(player: Player, delta: any): (boole
 			return false, "Invalid mute flag"
 		end
 	end
+	if delta.musicMuted ~= nil then
+		if type(delta.musicMuted) == "boolean" then
+			prof.preferences.musicMuted = delta.musicMuted
+			changed = true
+		else
+			return false, "Invalid music mute flag"
+		end
+	end
 	if delta.audio ~= nil then
 		if type(delta.audio) ~= "table" then
 			return false, "Invalid audio payload"
