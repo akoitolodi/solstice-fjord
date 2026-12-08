@@ -351,6 +351,53 @@ def run_luau_compiler_gate(luau_files: List[Path]):
     print(f"[PASS] Real Luau compiler (luau-compile) compiled all {len(luau_files)} scripts cleanly")
 
 
+ROBLOX_DATATYPE_WHITELIST: Dict[str, Set[str]] = {
+    "UDim": {"new"},
+    "UDim2": {"new", "fromScale", "fromOffset"},
+    "Vector2": {"new", "zero", "one", "xAxis", "yAxis"},
+    "Vector3": {"new", "zero", "one", "xAxis", "yAxis", "zAxis", "FromNormalId", "FromAxis"},
+    "CFrame": {
+        "new",
+        "Angles",
+        "fromEulerAnglesXYZ",
+        "fromEulerAnglesYXZ",
+        "fromOrientation",
+        "fromAxisAngle",
+        "fromMatrix",
+        "lookAt",
+        "identity",
+    },
+    "Color3": {"new", "fromRGB", "fromHSV", "fromHex"},
+    "ColorSequence": {"new"},
+    "ColorSequenceKeypoint": {"new"},
+    "NumberSequence": {"new"},
+    "NumberSequenceKeypoint": {"new"},
+    "NumberRange": {"new"},
+    "Font": {"new", "fromEnum", "fromName", "fromId"},
+    "TweenInfo": {"new"},
+    "Region3": {"new"},
+    "RaycastParams": {"new"},
+    "PhysicalProperties": {"new"},
+    "Instance": {"new", "fromExisting"},
+}
+
+_DATATYPE_RE = re.compile(
+    r"(?<![A-Za-z0-9_.:])(" + "|".join(ROBLOX_DATATYPE_WHITELIST.keys()) + r")\.([A-Za-z_][A-Za-z0-9_]*)"
+)
+
+
+def validate_roblox_datatype_apis(path: Path, src: str):
+    stripped = strip_luau_comments_and_strings(src)
+    for line_no, line in enumerate(stripped.splitlines(), start=1):
+        for m in _DATATYPE_RE.finditer(line):
+            dtype, member = m.group(1), m.group(2)
+            allowed = ROBLOX_DATATYPE_WHITELIST[dtype]
+            if member not in allowed:
+                raise ValidationError(
+                    f"{path.name}:{line_no}: invalid Roblox datatype API '{dtype}.{member}' (allowed: {sorted(allowed)})"
+                )
+
+
 def validate_luau_and_contracts(xml_root: ET.Element):
     luau_files = sorted(SRC_DIR.rglob("*.luau"))
     if len(luau_files) < 19:
@@ -368,6 +415,7 @@ def validate_luau_and_contracts(xml_root: ET.Element):
     for fp in luau_files:
         src = fp.read_text(encoding="utf-8")
         check_luau_syntax(fp, src)
+        validate_roblox_datatype_apis(fp, src)
         if "MaterialService.Use2022Materials =" in src:
             raise ValidationError(f"{fp.name}: forbidden write to MaterialService.Use2022Materials")
         if ".KeyboardCode" in src:

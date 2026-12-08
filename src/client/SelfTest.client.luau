@@ -66,7 +66,7 @@ toggleBtn.Size = UDim2.fromOffset(78, 26)
 toggleBtn.BackgroundColor3 = Color3.fromRGB(22, 26, 36)
 toggleBtn.BackgroundTransparency = 0.22
 toggleBtn.Font = Enum.Font.GothamSemibold
-toggleBtn.Text = "TEST v2"
+toggleBtn.Text = "TEST v3"
 toggleBtn.TextSize = 11
 toggleBtn.TextColor3 = Color3.fromRGB(242, 182, 102)
 toggleBtn.AutoButtonColor = true
@@ -306,7 +306,10 @@ local function runFullAudit(): { TestResult }
 
 	local controls = InteractionRegistry.Controls
 	if not controls or not controls.GetHudGui then
-		record(false, "InteractionRegistry.Controls", "GlassHUD Controls not exported")
+		record(false, "InteractionRegistry.Controls", "GlassHUD Controls not exported (HUD script errored)")
+		testGui.Enabled = true
+		lastResults = results
+		renderPanelResults(results)
 		runningTest = false
 		return results
 	end

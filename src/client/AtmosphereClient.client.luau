@@ -43,7 +43,7 @@ pcall(function()
 	sky.MoonAngularSize = 14
 	sunRays.Spread = 0.82
 	bloom.Size = 26
-	bloom.Threshold = 1.05
+	bloom.Threshold = 1.18
 end)
 
 local terrain = Workspace.Terrain
@@ -705,8 +705,8 @@ RunService.RenderStepped:Connect(function(dt: number)
 		local ct = Lighting.ClockTime
 		local isNight = (ct >= 19.0 or ct <= 5.8)
 		local isDim = (ct >= 16.8 or ct <= 7.2)
-		local lBright = if isNight then 3.2 elseif isDim then 2.35 else 0.45
-		local baseRange = if isNight then 36 elseif isDim then 30 else 16
+		local lBright = if isNight then 2.45 elseif isDim then 1.35 else 0.35
+		local baseRange = if isNight then 28 elseif isDim then 20 else 14
 		local lRange = if isSmoothTier then baseRange * 0.78 else baseRange
 		local lColor = Color3.fromRGB(255, 190, 108)
 		for _, pl in ipairs(lanternLights) do

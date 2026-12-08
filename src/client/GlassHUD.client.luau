@@ -615,7 +615,7 @@ tabPad.Parent = tabBar
 
 local tabGrid = Instance.new("UIGridLayout")
 tabGrid.CellSize = UDim2.new(0.2, -3, 1, 0)
-tabGrid.CellPadding = UDim.fromOffset(3, 0)
+tabGrid.CellPadding = UDim2.fromOffset(3, 0)
 tabGrid.VerticalAlignment = Enum.VerticalAlignment.Center
 tabGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
 tabGrid.SortOrder = Enum.SortOrder.LayoutOrder
@@ -869,7 +869,7 @@ renderSheet = function()
 		sGrid.Parent = sheetBody
 		local sg = Instance.new("UIGridLayout")
 		sg.CellSize = UDim2.new(0.485, 0, 0, 50)
-		sg.CellPadding = UDim.fromOffset(8, 8)
+		sg.CellPadding = UDim2.fromOffset(8, 8)
 		sg.SortOrder = Enum.SortOrder.LayoutOrder
 		sg.Parent = sGrid
 
@@ -951,7 +951,7 @@ renderSheet = function()
 		skyGrid.Parent = sheetBody
 		local sg = Instance.new("UIGridLayout")
 		sg.CellSize = UDim2.new(0.485, 0, 0, 44)
-		sg.CellPadding = UDim.fromOffset(8, 8)
+		sg.CellPadding = UDim2.fromOffset(8, 8)
 		sg.SortOrder = Enum.SortOrder.LayoutOrder
 		sg.Parent = skyGrid
 
@@ -990,7 +990,7 @@ renderSheet = function()
 		wRow.Parent = sheetBody
 		local wg = Instance.new("UIGridLayout")
 		wg.CellSize = UDim2.new(0.32, 0, 0, 40)
-		wg.CellPadding = UDim.fromOffset(6, 0)
+		wg.CellPadding = UDim2.fromOffset(6, 0)
 		wg.SortOrder = Enum.SortOrder.LayoutOrder
 		wg.Parent = wRow
 
@@ -1111,7 +1111,7 @@ renderSheet = function()
 		tabRow.Parent = sheetBody
 		local tg = Instance.new("UIGridLayout")
 		tg.CellSize = UDim2.new(0.485, 0, 0, 38)
-		tg.CellPadding = UDim.fromOffset(8, 0)
+		tg.CellPadding = UDim2.fromOffset(8, 0)
 		tg.SortOrder = Enum.SortOrder.LayoutOrder
 		tg.Parent = tabRow
 
@@ -1275,7 +1275,7 @@ renderSheet = function()
 		gRow.Parent = sheetBody
 		local gLayout = Instance.new("UIGridLayout")
 		gLayout.CellSize = UDim2.new(0.32, 0, 0, 38)
-		gLayout.CellPadding = UDim.fromOffset(6, 0)
+		gLayout.CellPadding = UDim2.fromOffset(6, 0)
 		gLayout.SortOrder = Enum.SortOrder.LayoutOrder
 		gLayout.Parent = gRow
 
@@ -1632,7 +1632,7 @@ filterRow.ZIndex = 19
 filterRow.Parent = photoBar
 local fl = Instance.new("UIGridLayout")
 fl.CellSize = UDim2.new(0.235, 0, 0, 30)
-fl.CellPadding = UDim.fromOffset(6, 0)
+fl.CellPadding = UDim2.fromOffset(6, 0)
 fl.SortOrder = Enum.SortOrder.LayoutOrder
 fl.Parent = filterRow
 
