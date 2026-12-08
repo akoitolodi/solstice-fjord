@@ -92,13 +92,19 @@ end)
 
 -- Track lantern PointLights client-side for warm Night & Sunset ground glow pools
 local lanternLights: { PointLight } = {}
+local beaconLights: { PointLight } = {}
 local function scanLanternLights()
 	table.clear(lanternLights)
+	table.clear(beaconLights)
 	local world = Workspace:FindFirstChild("SolsticeWorld")
 	if world then
 		for _, inst in ipairs(world:GetDescendants()) do
-			if inst:IsA("PointLight") and inst.Name == "LanternGlow" then
-				table.insert(lanternLights, inst)
+			if inst:IsA("PointLight") then
+				if inst.Name == "LanternGlow" then
+					table.insert(lanternLights, inst)
+				elseif inst.Name == "BeaconAmbient" then
+					table.insert(beaconLights, inst)
+				end
 			end
 		end
 	end
@@ -158,6 +164,12 @@ Workspace.ChildAdded:Connect(function(ch: Instance)
 			scanFoliage()
 			scanLanternLights()
 		end)
+	end
+end)
+Workspace:GetAttributeChangedSignal("AssetsLoaded"):Connect(function()
+	if Workspace:GetAttribute("AssetsLoaded") == true then
+		scanFoliage()
+		scanLanternLights()
 	end
 end)
 
@@ -666,14 +678,24 @@ RunService.RenderStepped:Connect(function(dt: number)
 		sunRays.Intensity = numLerp(sunRays.Intensity, desiredRays, alpha)
 		bloom.Intensity = numLerp(bloom.Intensity, desiredBloom, alpha)
 
-		-- Water preserves distinct Ocean / River / Emerald Lagoon / Hot Spring identity blended gently with sky/season
+		-- Water preserves distinct Ocean / River / Emerald Lagoon / Hot Spring identity by day,
+		-- and settles into deep moonlit navy with restrained reflectance at night (no bright cyan horizon band)
+		local curClock = Lighting.ClockTime
+		local nightFactor = 0
+		if curClock >= 18.3 then
+			nightFactor = math.clamp((curClock - 18.3) / 1.9, 0, 1)
+		elseif curClock <= 6.5 then
+			nightFactor = math.clamp((6.5 - curClock) / 1.7, 0, 1)
+		end
 		local skySeasonWater = colorLerp(target.waterColor, seasonDef.waterTint, 0.45)
-		local desiredWater = colorLerp(localWaterCol, skySeasonWater, 0.28)
+		local baseWater = colorLerp(localWaterCol, skySeasonWater, 0.28)
+		local desiredWater = colorLerp(baseWater, Color3.fromRGB(10, 20, 40), nightFactor * 0.88)
+		local dayReflectance = if isSmoothTier then 0.72 else 0.90
 		terrain.WaterColor = colorLerp(terrain.WaterColor, desiredWater, alpha)
-		terrain.WaterTransparency = numLerp(terrain.WaterTransparency, localWaterTrans, alpha)
+		terrain.WaterTransparency = numLerp(terrain.WaterTransparency, numLerp(localWaterTrans, 0.14, nightFactor), alpha)
 		terrain.WaterWaveSize = numLerp(terrain.WaterWaveSize, localWaveSize * (if isSmoothTier then 0.75 else 1.0), alpha)
 		terrain.WaterWaveSpeed = numLerp(terrain.WaterWaveSpeed, localWaveSpeed, alpha)
-		terrain.WaterReflectance = if isSmoothTier then 0.78 else 1.0
+		terrain.WaterReflectance = numLerp(terrain.WaterReflectance, numLerp(dayReflectance, 0.38, nightFactor), alpha)
 
 		local filter = if photoMode then findFilter(photoFilterId) else GameConfig.PhotoFilters[1]
 		local desiredContrast = filter.contrast + (if photoMode then 0 else areaMood.contrastDelta)
@@ -702,16 +724,24 @@ RunService.RenderStepped:Connect(function(dt: number)
 		end
 		local ct = Lighting.ClockTime
 		local isNight = (ct >= 19.0 or ct <= 5.8)
-		local isDim = (ct >= 16.8 or ct <= 7.2)
-		local lBright = if isNight then 2.45 elseif isDim then 1.35 else 0.35
-		local baseRange = if isNight then 28 elseif isDim then 20 else 14
+		local isDim = (ct >= 17.1 or ct <= 7.0)
+		local lBright = if isNight then 2.85 elseif isDim then 1.45 else 0.25
+		local baseRange = if isNight then 32 elseif isDim then 22 else 12
 		local lRange = if isSmoothTier then baseRange * 0.78 else baseRange
-		local lColor = Color3.fromRGB(255, 190, 108)
+		local lColor = Color3.fromRGB(255, 186, 102)
 		for _, pl in ipairs(lanternLights) do
 			if pl.Parent then
 				pl.Brightness = lBright
 				pl.Range = lRange
 				pl.Color = lColor
+			end
+		end
+		local bBright = if isNight then 3.4 elseif isDim then 2.4 else 1.6
+		local bRange = if isNight then 56 elseif isDim then 48 else 40
+		for _, bl in ipairs(beaconLights) do
+			if bl.Parent then
+				bl.Brightness = bBright
+				bl.Range = bRange
 			end
 		end
 	end

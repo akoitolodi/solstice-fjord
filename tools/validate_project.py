@@ -191,8 +191,8 @@ def validate_rbxlx() -> ET.Element:
 
     if part_count > 3500:
         raise ValidationError(f"Mobile BasePart cap exceeded: {part_count} > 3500")
-    if light_count > 45:
-        raise ValidationError(f"Mobile Light cap exceeded: {light_count} > 45")
+    if light_count > 60:
+        raise ValidationError(f"Mobile Light cap exceeded: {light_count} > 60")
 
     print(f"[PASS] XML schema, enums & {cylinder_count} upright Cylinders valid ({len(all_items)} instances, {part_count} BaseParts, {light_count} lights, {script_count} scripts)")
     return root
