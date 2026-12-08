@@ -377,6 +377,9 @@ function ActivityService.Init(remotesFolder: Folder)
 		elseif act == "SetAuroraPreview" then
 			local ok, reason = PlayerDataService.SetAuroraPreview(player, payload.enabled == true)
 			progressionRemote:FireClient(player, { ok = ok, action = "SetAuroraPreview", enabled = payload.enabled == true, reason = reason })
+		elseif act == "MarkFirstHintSeen" then
+			local ok = PlayerDataService.MarkFirstHintSeen(player)
+			progressionRemote:FireClient(player, { ok = ok, action = "MarkFirstHintSeen" })
 		else
 			progressionRemote:FireClient(player, { ok = false, action = act, reason = "Unknown progression action" })
 		end

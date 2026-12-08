@@ -531,6 +531,21 @@ def validate_luau_and_contracts(xml_root: ET.Element):
         if req_st_p3 not in selftest_src:
             raise ValidationError(f"SelfTest.client.luau missing Phase 3 check '{req_st_p3}'")
 
+    # Part 1 gates (AssetCatalog, AssetLoader, slope terrain, Studio-only SelfTest, first-time hint, Winter Hero Props)
+    for req_p1 in ("AssetCatalog.luau", "AssetLoader.luau"):
+        if req_p1 not in sources:
+            raise ValidationError(f"Missing Part 1 file: {req_p1}")
+    tm_src = sources.get("TerrainMath.luau", "")
+    if "TerrainMath.slopeAt" not in tm_src:
+        raise ValidationError("TerrainMath.luau missing slopeAt")
+    if "seenFirstHint" not in pds_src:
+        raise ValidationError("PlayerDataService.luau missing seenFirstHint")
+    if "MarkFirstHintSeen" not in hud_src:
+        raise ValidationError("GlassHUD.client.luau missing MarkFirstHintSeen")
+    for req_at_p1 in ("WinterHeroProps", "SolsticeFoliageGroup"):
+        if req_at_p1 not in atmo_src:
+            raise ValidationError(f"AtmosphereClient.client.luau missing Part 1 hook '{req_at_p1}'")
+
     # Check WorldBuilder ProximityPrompt & BenchSeat Sit prompt requirements
     wb_src = sources.get("WorldBuilder.luau", "")
     for req_wb in ("ActionText", "ObjectText", "MaxActivationDistance", "RequiresLineOfSight = false", "BenchSeat", '"Sit"'):

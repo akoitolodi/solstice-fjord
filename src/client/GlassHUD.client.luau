@@ -82,6 +82,7 @@ local currentProfile = {
 	dailyCompleted = {} :: { [string]: boolean },
 	auroraUnlocked = false,
 	auroraPreview = false,
+	seenFirstHint = true,
 	preferences = {
 		atmosphere = "GoldenSunset",
 		season = "Summer",
@@ -2449,9 +2450,19 @@ end)
 -- =====================================================================
 -- 7. Signal Listeners, Test Controls & Live Biome / Season Header Loop
 -- =====================================================================
+local firstHintTriggered = false
 dataSyncRemote.OnClientEvent:Connect(function(profile: any)
 	if type(profile) == "table" then
 		currentProfile = profile
+		if profile.seenFirstHint == false and not firstHintTriggered and not InteractionRegistry.TestMode then
+			firstHintTriggered = true
+			task.delay(3.2, function()
+				if not InteractionRegistry.TestMode then
+					showToast("Welcome to Solstice Fjord", "Fish at the bridge, explore the trails, and earn coins for your cabin.")
+					fireProgression({ action = "MarkFirstHintSeen" })
+				end
+			end)
+		end
 		if sheetOpen then
 			scheduleRender()
 		end

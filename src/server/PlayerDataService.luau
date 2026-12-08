@@ -53,6 +53,7 @@ export type PlayerProfile = {
 	dailyCompleted: { [string]: boolean },
 	auroraUnlocked: boolean,
 	auroraPreview: boolean,
+	seenFirstHint: boolean,
 	preferences: { [string]: any },
 }
 
@@ -95,6 +96,7 @@ local function makeDefaultProfile(): PlayerProfile
 		dailyCompleted = {},
 		auroraUnlocked = false,
 		auroraPreview = false,
+		seenFirstHint = false,
 		preferences = deepCopy(GameConfig.DefaultPreferences),
 	}
 end
@@ -235,6 +237,9 @@ local function reconcileProfile(raw: any): PlayerProfile
 	end
 	if type(raw.auroraPreview) == "boolean" then
 		prof.auroraPreview = raw.auroraPreview and prof.auroraUnlocked
+	end
+	if type(raw.seenFirstHint) == "boolean" then
+		prof.seenFirstHint = raw.seenFirstHint
 	end
 	if type(raw.preferences) == "table" then
 		for k, v in pairs(raw.preferences) do
@@ -509,6 +514,16 @@ function PlayerDataService.SetAuroraPreview(player: Player, enabled: boolean): (
 	dirty[player] = true
 	PlayerDataService.SyncPlayer(player)
 	return true, nil
+end
+
+function PlayerDataService.MarkFirstHintSeen(player: Player): boolean
+	local prof = PlayerDataService.GetProfile(player)
+	if prof.seenFirstHint then
+		return true
+	end
+	prof.seenFirstHint = true
+	dirty[player] = true
+	return true
 end
 
 function PlayerDataService.UpdatePreferences(player: Player, delta: any): (boolean, string?)
