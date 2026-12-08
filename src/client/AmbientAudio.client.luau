@@ -81,6 +81,14 @@ clientBus.Event:Connect(function(msg: any)
 		if not audioMuted and mixer.Chimes > 0.02 then
 			SoundCatalog.PlayOneShot("UiTap", audioFolder, mixer.Chimes)
 		end
+	elseif msg.type == "PlayMenuOpen" then
+		if not audioMuted and mixer.Chimes > 0.02 then
+			SoundCatalog.PlayOneShot("MenuOpen", audioFolder, mixer.Chimes)
+		end
+	elseif msg.type == "PlayMenuClose" then
+		if not audioMuted and mixer.Chimes > 0.02 then
+			SoundCatalog.PlayOneShot("MenuClose", audioFolder, mixer.Chimes)
+		end
 	elseif msg.type == "PlayShutter" then
 		if not audioMuted then
 			SoundCatalog.PlayOneShot("ShutterClick", audioFolder, math.max(0.35, mixer.Chimes))

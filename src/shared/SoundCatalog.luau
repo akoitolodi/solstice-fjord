@@ -22,6 +22,8 @@ SoundCatalog.CustomOverrides = {
 	ShutterClick = nil :: string?,
 	WaterSplash = nil :: string?,
 	FishingBite = nil :: string?,
+	MenuOpen = nil :: string?,
+	MenuClose = nil :: string?,
 	UiTap = nil :: string?,
 }
 
@@ -100,9 +102,27 @@ SoundCatalog.Presets = {
 			{ Class = "ReverbSoundEffect", Props = { DecayTime = 1.4, DryLevel = 0, WetLevel = -6 } },
 		},
 	},
+	MenuOpen = {
+		Asset = "rbxasset://sounds/button.wav",
+		Volume = 0.16,
+		PlaybackSpeed = 1.04,
+		Looped = false,
+		Effects = {
+			{ Class = "ReverbSoundEffect", Props = { DecayTime = 1.2, DryLevel = 0, WetLevel = -7 } },
+		},
+	},
+	MenuClose = {
+		Asset = "rbxasset://sounds/button.wav",
+		Volume = 0.14,
+		PlaybackSpeed = 0.84,
+		Looped = false,
+		Effects = {
+			{ Class = "ReverbSoundEffect", Props = { DecayTime = 1.0, DryLevel = 0, WetLevel = -9 } },
+		},
+	},
 	UiTap = {
 		Asset = "rbxasset://sounds/button.wav",
-		Volume = 0.18,
+		Volume = 0.16,
 		PlaybackSpeed = 1.15,
 		Looped = false,
 	},

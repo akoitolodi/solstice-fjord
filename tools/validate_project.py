@@ -344,9 +344,22 @@ def validate_luau_and_contracts(xml_root: ET.Element):
         "_Plus",
         "Enum.SortOrder.LayoutOrder",
         "InteractionRegistry.Ready = true",
+        "Enum.Font.Nunito",
+        "IconCatalog",
+        "PlayMenuOpen",
+        "PlayMenuClose",
     ):
         if required_snippet not in hud_src:
-            raise ValidationError(f"GlassHUD.client.luau missing required Round 1 gate: {required_snippet}")
+            raise ValidationError(f"GlassHUD.client.luau missing required gate: {required_snippet}")
+
+    for forbidden_color in ("Color3.new(0, 0, 0)", "Color3.new(1, 1, 1)", "Color3.fromRGB(0, 0, 0)", "Color3.fromRGB(255, 255, 255)"):
+        if forbidden_color in hud_src:
+            raise ValidationError(f"GlassHUD.client.luau violates DESIGN.md palette rule (contains pure {forbidden_color})")
+
+    if not (ROOT_DIR / "DESIGN.md").exists():
+        raise ValidationError("Missing DESIGN.md in project root")
+    if "IconCatalog.luau" not in sources:
+        raise ValidationError("Missing src/shared/IconCatalog.luau")
 
     # Every `local <var> = makeButton(` in GlassHUD must be bound via `bindButton(..., <var>, ...)`
     bound_vars = set(re.findall(r"bindButton\([^,]+,\s*([A-Za-z_][A-Za-z0-9_]*)\s*,", hud_src))
