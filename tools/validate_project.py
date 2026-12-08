@@ -141,6 +141,7 @@ def validate_rbxlx() -> ET.Element:
     part_count = 0
     script_count = 0
     cylinder_count = 0
+    light_count = 0
     for item in all_items:
         cls = item.attrib.get("class", "")
         props = item.find("Properties")
@@ -179,12 +180,19 @@ def validate_rbxlx() -> ET.Element:
             src_el = props.find("./ProtectedString[@name='Source']")
             if src_el is None or not (src_el.text or "").strip():
                 raise ValidationError(f"{cls}:{iname}: empty Source")
-        elif cls == "SpotLight":
-            face_el = props.find("./token[@name='Face']")
-            if face_el is None or int(face_el.text or "-1") not in {0, 1, 2, 3, 4, 5}:
-                raise ValidationError(f"SpotLight {iname}: invalid NormalId Face token")
+        elif cls in ("PointLight", "SpotLight"):
+            light_count += 1
+            if cls == "SpotLight":
+                face_el = props.find("./token[@name='Face']")
+                if face_el is None or int(face_el.text or "-1") not in {0, 1, 2, 3, 4, 5}:
+                    raise ValidationError(f"SpotLight {iname}: invalid NormalId Face token")
 
-    print(f"[PASS] XML schema, enums & {cylinder_count} upright Cylinders valid ({len(all_items)} instances, {part_count} BaseParts, {script_count} scripts)")
+    if part_count > 3500:
+        raise ValidationError(f"Mobile BasePart cap exceeded: {part_count} > 3500")
+    if light_count > 45:
+        raise ValidationError(f"Mobile Light cap exceeded: {light_count} > 45")
+
+    print(f"[PASS] XML schema, enums & {cylinder_count} upright Cylinders valid ({len(all_items)} instances, {part_count} BaseParts, {light_count} lights, {script_count} scripts)")
     return root
 
 
@@ -387,6 +395,10 @@ def validate_luau_and_contracts(xml_root: ET.Element):
     if "StartArrivalGlide" not in cam_src:
         raise ValidationError("CameraAndPhoto.client.luau missing StartArrivalGlide handler")
 
+    # Round 2 Part C AmbientLife check
+    if "AmbientLife.client.luau" not in sources:
+        raise ValidationError("Missing src/client/AmbientLife.client.luau")
+
     # Check WorldBuilder ProximityPrompt & BenchSeat Sit prompt requirements
     wb_src = sources.get("WorldBuilder.luau", "")
     for req_wb in ("ActionText", "ObjectText", "MaxActivationDistance", "RequiresLineOfSight = false", "BenchSeat", '"Sit"'):
@@ -463,14 +475,21 @@ def validate_spatial_and_terrain(xml_root: ET.Element):
     if bench_count < 14:
         raise ValidationError(f"Expected >= 14 BenchSeat instances for Sit prompts, found {bench_count}")
 
-    # Zero Sphere-Tree & Ball-Rock Gate in Nature
+    # Zero Sphere-Tree & Ball-Rock Gate in Nature, WorldDetails & StoryProps
     nature = find_child_by_name(world, "Nature")
     if nature is None:
         raise ValidationError("SolsticeWorld missing Nature model")
-    for p in nature.findall(".//Item[@class='Part']"):
-        sh = p.find("./Properties/token[@name='shape']")
-        if sh is not None and int(sh.text or "-1") == 0:
-            raise ValidationError(f"Forbidden sphere shape='Ball' in Nature/{get_item_name(p)}")
+    details = find_child_by_name(world, "WorldDetails")
+    if details is None:
+        raise ValidationError("SolsticeWorld missing WorldDetails model")
+    story = find_child_by_name(world, "StoryProps")
+    if story is None:
+        raise ValidationError("SolsticeWorld missing StoryProps model")
+    for folder_name, folder_el in (("Nature", nature), ("WorldDetails", details), ("StoryProps", story)):
+        for p in folder_el.findall(".//Item[@class='Part']"):
+            sh = p.find("./Properties/token[@name='shape']")
+            if sh is not None and int(sh.text or "-1") == 0:
+                raise ValidationError(f"Forbidden sphere shape='Ball' in {folder_name}/{get_item_name(p)}")
 
     expected_heights = [
         ("SouthBridgehead", 0.0, 58.0, 32.0),

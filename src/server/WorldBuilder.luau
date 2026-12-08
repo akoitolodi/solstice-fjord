@@ -147,10 +147,76 @@ local function snapPropsToTerrain(worldFolder: Instance)
 		end
 	end
 
+	local details = worldFolder:FindFirstChild("WorldDetails")
+	if details then
+		local children = details:GetChildren()
+		for i, child in ipairs(children) do
+			local cname = child.Name
+			if string.find(cname, "Flower") or string.find(cname, "Grass") or string.find(cname, "Mushroom") or string.find(cname, "Shell") then
+				snapModelToTerrain(child, rayParams, 0.14, true)
+			elseif string.find(cname, "StepStone") or string.find(cname, "Driftwood") or string.find(cname, "MossRock") then
+				snapModelToTerrain(child, rayParams, 0.36, false)
+			elseif string.find(cname, "TidePool") then
+				snapModelToTerrain(child, rayParams, 0.25, false)
+			end
+			if i % 40 == 0 then
+				task.wait()
+			end
+		end
+	end
+
+	local story = worldFolder:FindFirstChild("StoryProps")
+	if story then
+		for _, child in ipairs(story:GetChildren()) do
+			local cname = child.Name
+			if string.find(cname, "^Signpost_") or string.find(cname, "^BeachPole_") or string.find(cname, "^CampPole_") then
+				snapModelToTerrain(child, rayParams, 0.45, false)
+			elseif string.find(cname, "^CampBlanket") or cname == "CampTeaSet" then
+				snapModelToTerrain(child, rayParams, 0.08, true)
+			end
+		end
+	end
+
 	local lanterns = worldFolder:FindFirstChild("TrailLanterns")
 	if lanterns then
 		for _, post in ipairs(lanterns:GetChildren()) do
 			snapModelToTerrain(post, rayParams, 0.45, true)
+		end
+	end
+end
+
+local function setupSignpostGuis(worldFolder: Instance)
+	for _, desc in ipairs(worldFolder:GetDescendants()) do
+		if desc:IsA("BasePart") and desc.Name == "SignBoard" then
+			local textVal = desc:FindFirstChild("SignText")
+			if textVal and textVal:IsA("StringValue") and textVal.Value ~= "" then
+				for _, face in ipairs({ Enum.NormalId.Front, Enum.NormalId.Back }) do
+					local sg = Instance.new("SurfaceGui")
+					sg.Name = "SignGui_" .. face.Name
+					sg.Face = face
+					sg.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+					sg.PixelsPerStud = 36
+					sg.LightInfluence = 0.65
+					sg.Parent = desc
+
+					local lbl = Instance.new("TextLabel")
+					lbl.Size = UDim2.fromScale(1, 1)
+					lbl.BackgroundTransparency = 1
+					lbl.Font = Enum.Font.Nunito
+					lbl.Text = textVal.Value
+					lbl.TextColor3 = Color3.fromRGB(250, 242, 224)
+					lbl.TextScaled = true
+					lbl.TextWrapped = true
+					lbl.Parent = sg
+
+					local pad = Instance.new("UIPadding")
+					pad.PaddingLeft = UDim.new(0.08, 0)
+					pad.PaddingRight = UDim.new(0.08, 0)
+					pad.PaddingTop = UDim.new(0.10, 0)
+					pad.PaddingBottom = UDim.new(0.10, 0)
+					pad.Parent = lbl
+				end
+			end
 		end
 	end
 end
@@ -372,6 +438,7 @@ function WorldBuilder.Setup(onBoatRequested: (Player, string) -> (), onGliderReq
 	if worldFolder then
 		upgradeSnowMaterials(worldFolder)
 		snapPropsToTerrain(worldFolder)
+		setupSignpostGuis(worldFolder)
 		setupBenchPrompts(worldFolder, remotesFolder)
 	end
 

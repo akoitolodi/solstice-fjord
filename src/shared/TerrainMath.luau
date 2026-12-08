@@ -245,14 +245,42 @@ function TerrainMath.waterSurfaceAt(x: number, z: number): number?
 	return nil
 end
 
+function TerrainMath.trailDistanceAt(x: number, z: number): number
+	local minDist = 999.0
+	for _, seg in ipairs(TerrainMath.Trails) do
+		local abx = seg.bx - seg.ax
+		local abz = seg.bz - seg.az
+		local lenSq = abx * abx + abz * abz
+		if lenSq > 1 then
+			local proj = clamp01(((x - seg.ax) * abx + (z - seg.az) * abz) / lenSq)
+			local px = seg.ax + abx * proj
+			local pz = seg.az + abz * proj
+			local dist = math.sqrt((x - px) * (x - px) + (z - pz) * (z - pz))
+			if dist < minDist then
+				minDist = dist
+			end
+		end
+	end
+	return minDist
+end
+
 function TerrainMath.surfaceMaterialAt(x: number, y: number, z: number): Enum.Material
+	local trailDist = TerrainMath.trailDistanceAt(x, z)
+	local tn = fbm2(x * 0.24, z * 0.24)
+
 	if y >= 134.0 then
+		if trailDist < 3.8 + tn * 1.1 and y < 156.0 then
+			return Enum.Material.Slate
+		end
 		local n = fbm2(x * 1.6, z * 1.6)
 		if y >= 156.0 and n > 0.22 then
 			return Enum.Material.Glacier
 		end
 		return Enum.Material.Snow
 	elseif y >= 72.0 then
+		if trailDist < 4.4 + tn * 1.3 then
+			return if tn > 0.05 then Enum.Material.Pebble else Enum.Material.Slate
+		end
 		local snowLine = 76.0 + fbm2(x, z) * 10.0
 		if y >= snowLine then
 			return Enum.Material.Snow
@@ -269,6 +297,16 @@ function TerrainMath.surfaceMaterialAt(x: number, y: number, z: number): Enum.Ma
 	local lhDist = math.sqrt((x + 126.0) ^ 2 + (z - 168.0) ^ 2)
 	if lhDist < 42.0 and y < 38.0 then
 		return Enum.Material.Basalt
+	end
+
+	if y > 2.2 and trailDist < 5.6 + tn * 1.4 then
+		if y <= 6.2 and x < -50.0 then
+			return if tn > 0.12 then Enum.Material.Pebble else Enum.Material.Sand
+		end
+		if trailDist < 3.4 + tn * 1.1 then
+			return Enum.Material.Pebble
+		end
+		return Enum.Material.Ground
 	end
 
 	if y <= 5.2 and x < -25.0 then

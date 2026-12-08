@@ -433,6 +433,7 @@ local function resolveSeasonState(): (GameConfig.SeasonDef, string)
 		grass = sA.grass:Lerp(sB.grass, frac),
 		leafyGrass = sA.leafyGrass:Lerp(sB.leafyGrass, frac),
 		ground = sA.ground:Lerp(sB.ground, frac),
+		pebble = sA.pebble:Lerp(sB.pebble, frac),
 		sand = sA.sand:Lerp(sB.sand, frac),
 		rock = sA.rock:Lerp(sB.rock, frac),
 		slate = sA.slate:Lerp(sB.slate, frac),
@@ -452,6 +453,7 @@ local function applySeasonWorld(s: GameConfig.SeasonDef)
 		terrain:SetMaterialColor(Enum.Material.Grass, s.grass)
 		terrain:SetMaterialColor(Enum.Material.LeafyGrass, s.leafyGrass)
 		terrain:SetMaterialColor(Enum.Material.Ground, s.ground)
+		terrain:SetMaterialColor(Enum.Material.Pebble, s.pebble)
 		terrain:SetMaterialColor(Enum.Material.Sand, s.sand)
 		terrain:SetMaterialColor(Enum.Material.Rock, s.rock)
 		terrain:SetMaterialColor(Enum.Material.Slate, s.slate)

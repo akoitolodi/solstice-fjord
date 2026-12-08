@@ -382,13 +382,17 @@ def make_vertical_cylinder(
     can_collide: bool = True,
     transparency: float = 0.0,
     cast_shadow: bool = True,
+    tilt_x: float = 0.0,
+    tilt_z: float = 0.0,
 ) -> Tuple[ET.Element, str]:
     """In Roblox, Cylinder parts extend along local X. Always place height along X and rotate rz = pi/2."""
+    tx = max(-0.085, min(0.085, tilt_x))
+    tz = max(-0.085, min(0.085, tilt_z))
     return make_part(
         parent,
         name,
         (height, diameter, diameter),
-        cframe_from_euler(x, y, z, 0.0, ry, math.pi / 2.0),
+        cframe_from_euler(x, y, z, tx, ry, math.pi / 2.0 + tz),
         color,
         material,
         can_collide=can_collide,
@@ -396,6 +400,11 @@ def make_vertical_cylinder(
         cast_shadow=cast_shadow,
         shape="Cylinder",
     )
+
+
+def add_string_value(parent: ET.Element, name: str, value: str):
+    _, props = make_item(parent, "StringValue", name)
+    add_prop(props, "string", "Value", value)
 
 
 def make_model(parent: ET.Element, name: str) -> ET.Element:
@@ -760,31 +769,45 @@ def is_clear_of_trails_and_landmarks(x: float, z: float, min_dist: float = 16.0)
 
 def build_realistic_evergreen(parent: ET.Element, name: str, x: float, y: float, z: float, scale: float, rng: random.Random):
     tm = make_model(parent, name)
-    trunk_h = 15.0 * scale
-    # Embedded upright cylinder trunk (bottom sunk ~4 studs below ground before runtime raycast snap)
-    make_vertical_cylinder(tm, "Trunk", 1.35 * scale, trunk_h, x, y + trunk_h * 0.5 - 3.5, z, (84, 58, 40), "Wood", ry=rng.uniform(0, 6.28))
+    trunk_h = (13.5 + rng.uniform(-1.5, 2.2)) * scale
+    tilt_x = rng.uniform(-0.075, 0.075)
+    tilt_z = rng.uniform(-0.075, 0.075)
+    make_vertical_cylinder(
+        tm,
+        "Trunk",
+        1.30 * scale,
+        trunk_h,
+        x,
+        y + trunk_h * 0.5 - 3.5,
+        z,
+        (84, 58, 40),
+        "Wood",
+        ry=rng.uniform(0, 6.28),
+        tilt_x=tilt_x,
+        tilt_z=tilt_z,
+    )
 
     is_snowy = y >= 72.0
-    tiers = [
-        (8.6 * scale, 1.4 * scale, 5.8 * scale),
-        (7.0 * scale, 1.3 * scale, 8.2 * scale),
-        (5.4 * scale, 1.2 * scale, 10.6 * scale),
-        (3.8 * scale, 1.1 * scale, 12.8 * scale),
-        (2.2 * scale, 1.0 * scale, 14.6 * scale),
-    ]
+    n_tiers = rng.choice((4, 5, 5, 6))
     b_idx = 0
-    for t_i, (span, thick, dy) in enumerate(tiers):
-        col = (224, 236, 248) if (is_snowy and t_i >= 2) else ((42, 82, 50) if t_i % 2 == 0 else (34, 70, 44))
-        mat = "Marble" if (is_snowy and t_i >= 2) else "LeafyGrass"
+    for t_i in range(n_tiers):
+        frac = t_i / max(1, n_tiers - 1)
+        span = _lerp(8.8, 2.1, frac) * scale * rng.uniform(0.92, 1.08)
+        thick = _lerp(1.45, 0.95, frac) * scale
+        dy = _lerp(5.4, 14.8, frac) * scale
+        col = (224, 236, 248) if (is_snowy and t_i >= n_tiers // 2) else ((42, 82, 50) if t_i % 2 == 0 else (34, 70, 44))
+        mat = "Marble" if (is_snowy and t_i >= n_tiers // 2) else "LeafyGrass"
         for sub in range(2):
             b_idx += 1
             yaw = rng.uniform(0, math.pi) + sub * (math.pi * 0.5)
-            droop = rng.uniform(-0.18, 0.18)
+            droop = rng.uniform(-0.20, 0.20)
+            ox = rng.uniform(-0.35, 0.35) * scale + tilt_z * dy * 0.35
+            oz = rng.uniform(-0.35, 0.35) * scale - tilt_x * dy * 0.35
             make_part(
                 tm,
                 f"EvergreenBough_{b_idx}",
-                (span, thick, span * 0.65),
-                cframe_from_euler(x, y + dy - 1.5, z, droop, yaw, -droop),
+                (span, thick, span * rng.uniform(0.60, 0.72)),
+                cframe_from_euler(x + ox, y + dy - 1.5, z + oz, droop, yaw, -droop),
                 col,
                 mat,
                 can_collide=False,
@@ -793,22 +816,39 @@ def build_realistic_evergreen(parent: ET.Element, name: str, x: float, y: float,
 
 def build_realistic_deciduous(parent: ET.Element, name: str, x: float, y: float, z: float, scale: float, leaf_prefix: str, col_a: Tuple[int, int, int], col_b: Tuple[int, int, int], rng: random.Random):
     tm = make_model(parent, name)
-    trunk_h = 11.0 * scale
-    make_vertical_cylinder(tm, "Trunk", 1.15 * scale, trunk_h, x, y + trunk_h * 0.5 - 3.0, z, (98, 72, 52), "Wood")
-    # Branching angled wood limbs + multi-cluster organic leaves (ZERO round balls!)
-    for idx, (ox, oy, oz, sx, sy, sz) in enumerate([
+    trunk_h = (10.5 + rng.uniform(-1.0, 1.8)) * scale
+    tilt_x = rng.uniform(-0.075, 0.075)
+    tilt_z = rng.uniform(-0.075, 0.075)
+    make_vertical_cylinder(
+        tm,
+        "Trunk",
+        1.15 * scale,
+        trunk_h,
+        x,
+        y + trunk_h * 0.5 - 3.0,
+        z,
+        (98, 72, 52),
+        "Wood",
+        ry=rng.uniform(0, 6.28),
+        tilt_x=tilt_x,
+        tilt_z=tilt_z,
+    )
+    clusters = [
         (-2.2 * scale, 7.6 * scale, 1.2 * scale, 6.2 * scale, 3.6 * scale, 5.8 * scale),
         (2.4 * scale, 8.0 * scale, -1.0 * scale, 5.8 * scale, 3.8 * scale, 6.0 * scale),
         (0.2 * scale, 9.4 * scale, 2.0 * scale, 6.4 * scale, 3.6 * scale, 5.4 * scale),
         (-0.8 * scale, 9.8 * scale, -2.0 * scale, 5.4 * scale, 3.4 * scale, 5.6 * scale),
         (0.0, 10.6 * scale, 0.0, 5.8 * scale, 3.4 * scale, 5.2 * scale),
-    ]):
+    ]
+    if rng.random() < 0.45:
+        clusters.append((rng.uniform(-1.5, 1.5) * scale, 11.2 * scale, rng.uniform(-1.5, 1.5) * scale, 4.6 * scale, 3.0 * scale, 4.4 * scale))
+    for idx, (ox, oy, oz, sx, sy, sz) in enumerate(clusters):
         col = col_a if idx % 2 == 0 else col_b
         make_part(
             tm,
             f"{leaf_prefix}_{idx+1}",
-            (sx, sy, sz),
-            cframe_from_euler(x + ox, y + oy - 1.2, z + oz, rng.uniform(-0.22, 0.22), rng.uniform(0, 6.28), rng.uniform(-0.22, 0.22)),
+            (sx * rng.uniform(0.9, 1.12), sy, sz * rng.uniform(0.9, 1.12)),
+            cframe_from_euler(x + ox, y + oy - 1.2, z + oz, rng.uniform(-0.24, 0.24), rng.uniform(0, 6.28), rng.uniform(-0.24, 0.24)),
             col,
             "LeafyGrass",
             can_collide=False,
@@ -819,30 +859,59 @@ def build_nature_scatter(world_root: ET.Element):
     nm = make_model(world_root, "Nature")
     rng = random.Random(202612)
     trees_placed = 0
-    attempts = 0
-    while trees_placed < 145 and attempts < 2600:
-        attempts += 1
-        x = rng.uniform(-110.0, 290.0)
-        z = rng.uniform(-315.0, 235.0)
+    placed_tree_xy: List[Tuple[float, float]] = []
+
+    def try_place_tree(x: float, z: float, min_gap: float = 10.5):
+        nonlocal trees_placed
+        if trees_placed >= 164:
+            return
         if not is_clear_of_trails_and_landmarks(x, z, 18.0):
-            continue
+            return
+        for tx, tz in placed_tree_xy:
+            if (x - tx) ** 2 + (z - tz) ** 2 < min_gap * min_gap:
+                return
         y = terrain_height_at(x, z)
         if y < 5.5 or y > 130.0:
-            continue
+            return
         trees_placed += 1
-        scale = rng.uniform(0.95, 1.45)
+        placed_tree_xy.append((x, z))
+        scale = rng.uniform(0.76, 1.56)
 
-        # Mix realistic Alpine Pines with Seasonal Deciduous Blossom/Maple/Valley trees!
         dist_wf = math.sqrt((x - 150.0) ** 2 + (z + 8.0) ** 2)
         dist_camp = math.sqrt((x - 82.0) ** 2 + (z - 114.0) ** 2)
         if y < 68.0 and dist_wf < 95.0 and rng.random() < 0.65:
             build_realistic_deciduous(nm, f"FjordDeciduous_{trees_placed}", x, y, z, scale, "SpringLeaf", (246, 186, 208), (252, 232, 240), rng)
         elif y < 68.0 and dist_camp < 85.0 and rng.random() < 0.65:
             build_realistic_deciduous(nm, f"FjordDeciduous_{trees_placed}", x, y, z, scale, "AutumnLeaf", (218, 86, 48), (236, 168, 56), rng)
-        elif y < 62.0 and rng.random() < 0.38:
+        elif y < 62.0 and rng.random() < 0.40:
             build_realistic_deciduous(nm, f"FjordDeciduous_{trees_placed}", x, y, z, scale, "DeciduousLeaf", (76, 124, 58), (98, 138, 62), rng)
         else:
             build_realistic_evergreen(nm, f"FjordPine_{trees_placed}", x, y, z, scale, rng)
+
+    # 1. Natural clustered groves preserving clear meadows & vistas
+    grove_centers = [
+        (-42.0, 96.0), (-64.0, 148.0), (36.0, 148.0), (132.0, 154.0),
+        (182.0, 92.0), (206.0, 22.0), (195.0, -55.0), (96.0, -68.0),
+        (-54.0, -76.0), (-82.0, -142.0), (-26.0, -212.0), (32.0, -134.0),
+        (114.0, -152.0), (144.0, -198.0), (-92.0, -218.0), (218.0, 142.0),
+        (46.0, 196.0), (126.0, -96.0),
+    ]
+    for gx, gz in grove_centers:
+        cluster_n = rng.randint(4, 7)
+        for _ in range(cluster_n * 3):
+            if trees_placed >= 115:
+                break
+            ang = rng.uniform(0, 6.28)
+            rad = rng.uniform(6.0, 28.0)
+            try_place_tree(gx + math.cos(ang) * rad, gz + math.sin(ang) * rad, 11.0)
+
+    # 2. Lone framing valley & alpine trees leaving scenic vistas open
+    attempts = 0
+    while trees_placed < 164 and attempts < 2200:
+        attempts += 1
+        x = rng.uniform(-110.0, 285.0)
+        z = rng.uniform(-315.0, 235.0)
+        try_place_tree(x, z, 12.0)
 
     rocks_placed = 0
     for _ in range(95):
@@ -858,6 +927,335 @@ def build_nature_scatter(world_root: ET.Element):
         col = (232, 240, 248) if ry >= 88.0 else ((62, 66, 74) if rx < -95.0 else (106, 112, 118))
         mat = "Marble" if ry >= 88.0 else ("Basalt" if rx < -95.0 else "Rock")
         build_faceted_boulder(nm, f"FjordBoulder_{rocks_placed}", rx, ry, rz, rs, col, mat, rng)
+
+
+def build_world_details(world_root: ET.Element):
+    dm = make_model(world_root, "WorldDetails")
+    rng = random.Random(202620)
+
+    flower_colors = [
+        (246, 206, 86),   # Buttercup gold
+        (232, 142, 152),  # Wild rose coral
+        (192, 174, 236),  # Meadow lavender
+        (248, 242, 224),  # Warm daisy ivory
+    ]
+
+    # 1. Wildflower meadows around Pine Camp, valley paths & Waterfall shore (50 patches)
+    flower_zones = [
+        (82.0, 114.0, 10.0, 34.0, 24),
+        (144.0, 36.0, 9.0, 26.0, 12),
+        (-28.0, 64.0, 6.0, 22.0, 8),
+        (36.0, 82.0, 6.0, 20.0, 6),
+    ]
+    f_idx = 0
+    for zx, zz, r_min, r_max, target_n in flower_zones:
+        placed = 0
+        tries = 0
+        while placed < target_n and tries < target_n * 12:
+            tries += 1
+            ang = rng.uniform(0, 6.28)
+            rad = rng.uniform(r_min, r_max)
+            fx = zx + math.cos(ang) * rad
+            fz = zz + math.sin(ang) * rad
+            if abs(fx) < 15.0 and abs(fz) < 70.0:
+                continue
+            fy = terrain_height_at(fx, fz)
+            if fy < 3.5 or fy > 68.0:
+                continue
+            placed += 1
+            f_idx += 1
+            fm = make_model(dm, f"FlowerPatch_{f_idx}")
+            make_part(fm, "LeafBase", (1.6, 0.25, 1.5), cframe_from_euler(fx, fy + 0.1, fz, 0, rng.uniform(0, 6.28), 0), (74, 126, 62), "LeafyGrass", can_collide=False, cast_shadow=False)
+            col = rng.choice(flower_colors)
+            for p_i in range(3):
+                ox = rng.uniform(-0.55, 0.55)
+                oz = rng.uniform(-0.55, 0.55)
+                make_part(fm, f"Bloom_{p_i+1}", (0.42, 0.48, 0.42), cframe_from_euler(fx + ox, fy + 0.42, fz + oz, rng.uniform(-0.25, 0.25), rng.uniform(0, 6.28), rng.uniform(-0.25, 0.25)), col, "SmoothPlastic", can_collide=False, cast_shadow=False)
+
+    # 2. Tall grass tufts along meadows, river banks & trail borders (56 tufts)
+    grass_zones = [
+        (78.0, 108.0, 12.0, 42.0, 22),
+        (134.0, 44.0, 10.0, 32.0, 14),
+        (-42.0, 64.0, 8.0, 28.0, 10),
+        (54.0, 58.0, 10.0, 28.0, 10),
+    ]
+    g_idx = 0
+    for gx, gz, r_min, r_max, target_n in grass_zones:
+        placed = 0
+        tries = 0
+        while placed < target_n and tries < target_n * 12:
+            tries += 1
+            ang = rng.uniform(0, 6.28)
+            rad = rng.uniform(r_min, r_max)
+            tx = gx + math.cos(ang) * rad
+            tz = gz + math.sin(ang) * rad
+            if abs(tx) < 15.0 and abs(tz) < 70.0:
+                continue
+            ty = terrain_height_at(tx, tz)
+            if ty < 3.5 or ty > 70.0:
+                continue
+            placed += 1
+            g_idx += 1
+            gm = make_model(dm, f"GrassTuft_{g_idx}")
+            yaw = rng.uniform(0, 6.28)
+            gcol = (68, 118, 56) if g_idx % 2 == 0 else (84, 134, 64)
+            make_part(gm, "BladeA", (0.18, 1.55, 1.15), cframe_from_euler(tx, ty + 0.6, tz, 0.14, yaw, 0.12), gcol, "LeafyGrass", can_collide=False, cast_shadow=False)
+            make_part(gm, "BladeB", (0.18, 1.35, 1.05), cframe_from_euler(tx + 0.1, ty + 0.55, tz - 0.1, -0.14, yaw + 1.2, -0.12), gcol, "LeafyGrass", can_collide=False, cast_shadow=False)
+
+    # 3. Woodland mushrooms around Pine Camp & shaded groves (22 clusters)
+    for m_i in range(1, 23):
+        ang = rng.uniform(0, 6.28)
+        rad = rng.uniform(12.0, 36.0)
+        mx = 84.0 + math.cos(ang) * rad
+        mz = 114.0 + math.sin(ang) * rad
+        my = terrain_height_at(mx, mz)
+        if my < 6.0:
+            continue
+        mm = make_model(dm, f"MushroomCluster_{m_i}")
+        sc = rng.uniform(0.8, 1.35)
+        make_vertical_cylinder(mm, "Stem", 0.32 * sc, 0.72 * sc, mx, my + 0.32 * sc, mz, (242, 232, 212), "SmoothPlastic", can_collide=False, cast_shadow=False)
+        cap_col = (212, 98, 72) if m_i % 2 == 0 else (232, 168, 86)
+        make_part(mm, "Cap", (0.95 * sc, 0.36 * sc, 0.95 * sc), cframe_from_euler(mx, my + 0.72 * sc, mz, 0, rng.uniform(0, 6.28), 0), cap_col, "SmoothPlastic", can_collide=False, cast_shadow=False, shape="Wedge")
+
+    # 4. Natural stepping stones at key path entrances (36 stones)
+    step_groups = [
+        (0.0, 77.0, 0.0, -1.0, 8),
+        (68.0, 105.0, 0.7, 0.7, 10),
+        (132.0, 36.0, 0.7, -0.7, 8),
+        (-86.0, 57.0, -1.0, 0.0, 10),
+    ]
+    st_idx = 0
+    for sx0, sz0, dx, dz, cnt in step_groups:
+        for k in range(cnt):
+            st_idx += 1
+            px = sx0 + dx * (k * 2.2) + rng.uniform(-0.85, 0.85)
+            pz = sz0 + dz * (k * 2.2) + rng.uniform(-0.85, 0.85)
+            py = terrain_height_at(px, pz)
+            sm = make_model(dm, f"StepStone_{st_idx}")
+            make_part(
+                sm,
+                "Slab",
+                (rng.uniform(1.4, 2.1), 0.38, rng.uniform(1.2, 1.8)),
+                cframe_from_euler(px, py + 0.05, pz, 0, rng.uniform(0, 6.28), 0),
+                (136, 134, 128) if k % 2 == 0 else (122, 124, 128),
+                "Cobblestone",
+            )
+
+    # 5. Golden Cove Beach Driftwood, Shells & Tide Pools
+    drift_spots = [(-86.0, 34.0), (-88.0, 44.0), (-84.0, 82.0), (-92.0, 91.0), (-95.0, 29.0), (-83.0, 65.0)]
+    for d_i, (dx, dz) in enumerate(drift_spots, start=1):
+        dy = terrain_height_at(dx, dz)
+        dw = make_model(dm, f"Driftwood_{d_i}")
+        yaw = rng.uniform(0, 6.28)
+        make_part(dw, "LogMain", (rng.uniform(4.2, 6.2), 0.62, 0.72), cframe_from_euler(dx, dy + 0.25, dz, rng.uniform(-0.08, 0.08), yaw, 0), (164, 146, 122), "Wood")
+        make_part(dw, "LogFork", (2.2, 0.44, 0.52), cframe_from_euler(dx + math.cos(yaw) * 1.4, dy + 0.35, dz + math.sin(yaw) * 1.4, 0.1, yaw + 0.55, 0.15), (156, 138, 114), "Wood")
+
+    shell_cols = [(248, 238, 222), (242, 206, 198), (236, 214, 178)]
+    shells_made = 0
+    for _ in range(80):
+        if shells_made >= 20:
+            break
+        shx = rng.uniform(-96.0, -80.0)
+        shz = rng.uniform(24.0, 96.0)
+        if 48.0 < shz < 64.0 or (abs(shx + 92.0) < 7.0 and abs(shz - 70.0) < 7.0):
+            continue
+        shy = terrain_height_at(shx, shz)
+        if shy < 1.7:
+            continue
+        shells_made += 1
+        shm = make_model(dm, f"Shell_{shells_made}")
+        make_part(shm, "Shell", (0.55, 0.22, 0.58), cframe_from_euler(shx, shy + 0.12, shz, 0, rng.uniform(0, 6.28), 0), rng.choice(shell_cols), "SmoothPlastic", can_collide=False, cast_shadow=False, shape="Wedge")
+
+    tide_pools = [(-97.5, 34.0), (-96.5, 43.0), (-97.5, 81.0), (-96.5, 89.0)]
+    for tp_i, (tx, tz) in enumerate(tide_pools, start=1):
+        ty = terrain_height_at(tx, tz)
+        tpm = make_model(dm, f"TidePool_{tp_i}")
+        make_part(tpm, "PoolWater", (4.2, 0.22, 3.6), cframe_from_euler(tx, ty + 0.16, tz, 0, tp_i * 0.7, 0), (54, 152, 162), "Glass", transparency=0.35, reflectance=0.45, can_collide=False, cast_shadow=False)
+        for r_k in range(5):
+            ang = r_k * (2.0 * math.pi / 5.0)
+            make_part(tpm, f"RimRock_{r_k+1}", (1.6, 0.75, 1.4), cframe_from_euler(tx + math.cos(ang) * 2.1, ty + 0.28, tz + math.sin(ang) * 1.8, 0, ang, 0), (74, 78, 86), "Basalt")
+
+    # 6. Emerald Waterfall Mossy Rocks (16 rocks around Waterfall Basin & river gorge)
+    moss_placed = 0
+    for _ in range(90):
+        if moss_placed >= 16:
+            break
+        wx = rng.uniform(124.0, 174.0)
+        wz = rng.uniform(-34.0, 36.0)
+        if (wx - 158.0) ** 2 + (wz + 10.0) ** 2 < 24.5 ** 2:
+            continue
+        if (wx - 146.0) ** 2 + (wz - 22.0) ** 2 < 12.0 ** 2:
+            continue
+        wy = terrain_height_at(wx, wz)
+        if wy < 14.0 or wy > 34.0:
+            continue
+        moss_placed += 1
+        mrm = make_model(dm, f"MossRock_{moss_placed}")
+        ms = rng.uniform(1.8, 3.4)
+        make_part(mrm, "RockBody", (ms * 1.3, ms * 0.9, ms * 1.1), cframe_from_euler(wx, wy + ms * 0.2, wz, 0, rng.uniform(0, 6.28), 0), (96, 102, 108), "Rock")
+        make_part(mrm, "MossCap", (ms * 1.15, ms * 0.42, ms * 0.95), cframe_from_euler(wx, wy + ms * 0.62, wz, rng.uniform(-0.15, 0.15), rng.uniform(0, 6.28), 0), (58, 114, 64), "LeafyGrass", can_collide=False, shape="Wedge")
+
+
+def build_signpost(parent: ET.Element, name: str, x: float, y: float, z: float, yaw: float, label_text: str):
+    sm = make_model(parent, name)
+    make_part(sm, "PostBase", (0.75, 0.7, 0.75), cframe_from_euler(x, y + 0.15, z, 0, yaw, 0), (98, 98, 104), "Granite")
+    make_vertical_cylinder(sm, "PostStem", 0.34, 4.4, x, y + 2.2, z, (112, 74, 46), "Wood", ry=yaw)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    bx = x + sy * 0.22
+    bz = z + cy * 0.22
+    board, _ = make_part(sm, "SignBoard", (4.2, 1.85, 0.28), cframe_from_euler(bx, y + 3.7, bz, 0, yaw, 0), (132, 86, 52), "WoodPlanks")
+    add_string_value(board, "SignText", label_text)
+    make_part(sm, "SignCap", (4.5, 0.24, 0.55), cframe_from_euler(bx, y + 4.7, bz, 0, yaw, 0), (88, 58, 38), "Wood")
+
+
+def build_string_light_span(
+    parent: ET.Element,
+    name: str,
+    p0: Tuple[float, float, float],
+    p1: Tuple[float, float, float],
+    sag: float = 1.4,
+):
+    m = make_model(parent, name)
+    pts = []
+    segs = 4
+    for i in range(segs + 1):
+        t = i / segs
+        pts.append((_lerp(p0[0], p1[0], t), _lerp(p0[1], p1[1], t) - sag * 4.0 * t * (1.0 - t), _lerp(p0[2], p1[2], t)))
+    for i in range(segs):
+        a = pts[i]
+        b = pts[i + 1]
+        mid = ((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5)
+        dist = math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2)
+        make_part(m, f"Wire_{i+1}", (0.08, 0.08, dist + 0.08), cframe_look_at(mid, b), (54, 56, 60), "Metal", can_collide=False, cast_shadow=False)
+    for b_i in range(5):
+        t = (b_i + 1) / 6.0
+        bx = _lerp(p0[0], p1[0], t)
+        by = _lerp(p0[1], p1[1], t) - sag * 4.0 * t * (1.0 - t) - 0.16
+        bz = _lerp(p0[2], p1[2], t)
+        bulb, _ = make_part(m, f"FairyBulb_{b_i+1}", (0.34, 0.38, 0.34), cframe_from_euler(bx, by, bz), (255, 206, 132), "Neon", can_collide=False, cast_shadow=False)
+        if b_i == 2:
+            add_point_light(bulb, "LanternGlow", (255, 198, 122), 1.8, 22.0)
+
+
+def build_flag_line(
+    parent: ET.Element,
+    name: str,
+    p0: Tuple[float, float, float],
+    p1: Tuple[float, float, float],
+    sag: float = 1.2,
+):
+    fm = make_model(parent, name)
+    pts = []
+    segs = 4
+    for i in range(segs + 1):
+        t = i / segs
+        pts.append((_lerp(p0[0], p1[0], t), _lerp(p0[1], p1[1], t) - sag * 4.0 * t * (1.0 - t), _lerp(p0[2], p1[2], t)))
+    for i in range(segs):
+        a = pts[i]
+        b = pts[i + 1]
+        mid = ((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5)
+        dist = math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2)
+        make_part(fm, f"Rope_{i+1}", (0.07, 0.07, dist + 0.08), cframe_look_at(mid, b), (178, 152, 118), "Fabric", can_collide=False, cast_shadow=False)
+    flag_palette = [(228, 126, 102), (238, 166, 86), (248, 240, 224), (98, 162, 164)]
+    yaw = math.atan2(p1[0] - p0[0], p1[2] - p0[2])
+    for k in range(6):
+        t = (k + 1) / 7.0
+        px = _lerp(p0[0], p1[0], t)
+        py = _lerp(p0[1], p1[1], t) - sag * 4.0 * t * (1.0 - t) - 0.52
+        pz = _lerp(p0[2], p1[2], t)
+        make_part(fm, f"Pennant_{k+1}", (0.10, 0.95, 0.85), cframe_from_euler(px, py, pz, math.pi, yaw, 0), flag_palette[k % len(flag_palette)], "Fabric", can_collide=False, cast_shadow=False, shape="Wedge")
+
+
+def build_story_props(world_root: ET.Element):
+    sp = make_model(world_root, "StoryProps")
+
+    # 1. Wooden Landmark Signposts (9 signposts across trails & all 8 landmarks)
+    sign_defs = [
+        ("SouthFork", 10.5, 34.0, 68.5, math.radians(-12), "Solstice Valley Trails\nWest: Golden Cove · East: Pine Camp"),
+        ("Bridge", -10.5, 34.0, 48.0, math.radians(15), "Solstice River Bridge\n34m · Sunset Suspension Span"),
+        ("GoldenCove", -96.0, 3.6, 48.0, math.radians(75), "Golden Cove Pier\n4m · Kayak Dock & Coastal Shore"),
+        ("Lighthouse", -118.0, 42.0, 152.0, math.radians(35), "Headland Lighthouse\n42m · Basalt Cape Overlook"),
+        ("PineCamp", 71.0, 16.0, 104.0, math.radians(-35), "Whispering Pine Camp\n16m · Cozy Meadow & Cabin"),
+        ("Waterfall", 138.0, 19.2, 26.0, math.radians(-20), "Emerald Waterfall Basin\n19m · Gorge Lagoon"),
+        ("Timberline", -32.0, 74.0, -140.0, math.radians(22), "Timberline Switchbacks\n74m · Snowline Shelter"),
+        ("HotSpring", 46.0, 118.0, -210.0, math.radians(-18), "Frostpeak Hot Spring\n118m · Thermal Mineral Basin"),
+        ("Summit", 156.0, 162.0, -256.0, math.radians(-25), "Solstice Glacier Summit\n162m · Glider Launch Deck"),
+    ]
+    for s_name, sx, sy, sz, syaw, stext in sign_defs:
+        build_signpost(sp, f"Signpost_{s_name}", sx, sy, sz, syaw, stext)
+
+    # 2. Whispering Pine Camp Tea Table & Cozy Picnic Blankets (y = 16.0 meadow)
+    b1 = make_model(sp, "CampBlanket_1")
+    bx1, by1, bz1 = 75.5, 16.0, 117.5
+    make_part(b1, "BlanketBase", (6.2, 0.16, 4.8), cframe_from_euler(bx1, by1 + 0.08, bz1, 0, math.radians(18), 0), (196, 112, 86), "Fabric", can_collide=False)
+    make_part(b1, "BlanketTrim", (5.4, 0.18, 4.0), cframe_from_euler(bx1, by1 + 0.10, bz1, 0, math.radians(18), 0), (242, 224, 194), "Fabric", can_collide=False)
+
+    b2 = make_model(sp, "CampBlanket_2")
+    bx2, by2, bz2 = 76.2, 16.0, 108.5
+    make_part(b2, "BlanketBase", (5.4, 0.16, 4.2), cframe_from_euler(bx2, by2 + 0.08, bz2, 0, math.radians(-24), 0), (124, 164, 134), "Fabric", can_collide=False)
+    make_part(b2, "BlanketTrim", (4.6, 0.18, 3.4), cframe_from_euler(bx2, by2 + 0.10, bz2, 0, math.radians(-24), 0), (244, 212, 152), "Fabric", can_collide=False)
+
+    tea = make_model(sp, "CampTeaSet")
+    make_part(tea, "TableTop", (2.6, 0.24, 1.8), cframe_from_euler(bx1, by1 + 0.92, bz1, 0, math.radians(18), 0), (138, 92, 58), "WoodPlanks")
+    for lx, lz in [(-1.0, -0.65), (1.0, -0.65), (-1.0, 0.65), (1.0, 0.65)]:
+        make_part(tea, "TableLeg", (0.22, 0.80, 0.22), cframe_from_euler(bx1 + lx * 0.85, by1 + 0.45, bz1 + lz * 0.85), (112, 74, 46), "Wood")
+    make_vertical_cylinder(tea, "TeapotBody", 0.62, 0.56, bx1 - 0.2, by1 + 1.32, bz1, (238, 228, 210), "SmoothPlastic", can_collide=False)
+    make_part(tea, "TeapotSpout", (0.28, 0.18, 0.16), cframe_from_euler(bx1 + 0.16, by1 + 1.38, bz1, 0, 0, math.radians(25)), (238, 228, 210), "SmoothPlastic", can_collide=False)
+    make_vertical_cylinder(tea, "TeaCup_1", 0.28, 0.28, bx1 + 0.55, by1 + 1.18, bz1 + 0.35, (226, 136, 108), "SmoothPlastic", can_collide=False)
+    make_vertical_cylinder(tea, "TeaCup_2", 0.28, 0.28, bx1 + 0.45, by1 + 1.18, bz1 - 0.35, (124, 168, 162), "SmoothPlastic", can_collide=False)
+
+    # 3. Pine Camp Poles & Overhead Warm String Lights (3 spans)
+    camp_poles = [
+        ("CampPole_1", 73.5, 16.0, 122.0, 6.8),
+        ("CampPole_2", 73.5, 16.0, 105.5, 6.8),
+        ("CampPole_3", 91.5, 16.0, 106.5, 6.8),
+    ]
+    for pn, px, py, pz, ph in camp_poles:
+        pm_pole = make_model(sp, pn)
+        make_part(pm_pole, "PostBase", (0.65, 0.6, 0.65), cframe_from_euler(px, py + 0.1, pz), (92, 96, 102), "Granite")
+        make_vertical_cylinder(pm_pole, "Stem", 0.30, ph, px, py + ph * 0.5, pz, (104, 68, 44), "Wood")
+
+    build_string_light_span(sp, "StringLights_Camp1", (91.0, 22.4, 120.5), (73.5, 22.6, 122.0), 1.3)
+    build_string_light_span(sp, "StringLights_Camp2", (73.5, 22.6, 122.0), (73.5, 22.6, 105.5), 1.3)
+    build_string_light_span(sp, "StringLights_Camp3", (73.5, 22.6, 105.5), (91.5, 22.6, 106.5), 1.3)
+
+    # 4. Golden Cove Pier Poles, String Lights & Festive Flag Lines
+    for idx, px in enumerate((-118.0, -144.0), start=1):
+        make_vertical_cylinder(sp, f"PierOppositePost_{idx}", 0.34, 6.4, px, 7.6, 59.4, (104, 68, 44), "Wood")
+        build_string_light_span(sp, f"StringLights_Pier_{idx}", (px, 10.6, 52.6), (px, 10.6, 59.4), 0.7)
+
+    # Entrance & Beach Poles for Flag Lines
+    make_vertical_cylinder(sp, "PierGatePoleS", 0.38, 6.6, -103.5, 7.2, 59.5, (104, 68, 44), "Wood")
+    make_vertical_cylinder(sp, "PierGatePoleN", 0.38, 6.6, -103.5, 7.2, 52.5, (104, 68, 44), "Wood")
+    bp1_y = terrain_height_at(-91.5, 65.5)
+    bp1 = make_model(sp, "BeachPole_1")
+    make_part(bp1, "PostBase", (0.6, 0.6, 0.6), cframe_from_euler(-91.5, bp1_y + 0.1, 65.5), (92, 96, 102), "Granite")
+    make_vertical_cylinder(bp1, "Stem", 0.34, 6.0, -91.5, bp1_y + 3.0, 65.5, (104, 68, 44), "Wood")
+    bp2_y = terrain_height_at(-91.5, 46.5)
+    bp2 = make_model(sp, "BeachPole_2")
+    make_part(bp2, "PostBase", (0.6, 0.6, 0.6), cframe_from_euler(-91.5, bp2_y + 0.1, 46.5), (92, 96, 102), "Granite")
+    make_vertical_cylinder(bp2, "Stem", 0.34, 6.0, -91.5, bp2_y + 3.0, 46.5, (104, 68, 44), "Wood")
+
+    build_flag_line(sp, "FlagLine_South", (-103.5, 10.2, 59.5), (-91.5, bp1_y + 5.7, 65.5), 1.1)
+    build_flag_line(sp, "FlagLine_North", (-103.5, 10.2, 52.5), (-91.5, bp2_y + 5.7, 46.5), 1.1)
+
+    # 5. Golden Cove Angler's Fishing Hut & Rod Rack (mounted on south pier wing beside PierApproach)
+    hut = make_model(sp, "PierFishingHut")
+    hx, hy, hz = -112.0, 4.2, 62.6
+    make_part(hut, "WingDeck", (8.6, 0.8, 6.4), cframe_from_euler(hx, hy, hz), (144, 98, 60), "WoodPlanks")
+    for px in (hx - 3.6, hx + 3.6):
+        make_vertical_cylinder(hut, "WingPiling", 1.0, 14.0, px, -2.5, hz + 2.5, (88, 62, 42), "Wood")
+    for cx_o in (-3.6, 3.6):
+        for cz_o in (-2.4, 2.4):
+            make_part(hut, "HutPost", (0.55, 6.4, 0.55), cframe_from_euler(hx + cx_o, hy + 3.5, hz + cz_o), (108, 72, 46), "Wood")
+    make_part(hut, "HutBackWall", (7.8, 5.4, 0.45), cframe_from_euler(hx, hy + 3.1, hz + 2.6), (134, 90, 56), "WoodPlanks")
+    make_part(hut, "HutRoof", (9.4, 0.65, 7.6), cframe_from_euler(hx, hy + 6.9, hz, math.radians(-12), 0, 0), (168, 86, 68), "RoofShingles")
+    make_part(hut, "RodRackBar", (6.0, 0.35, 0.35), cframe_from_euler(hx, hy + 3.2, hz + 2.1), (98, 64, 42), "Wood")
+    for r_i, rx_o in enumerate((-2.0, -0.7, 0.7, 2.0)):
+        make_part(hut, f"FishingRod_{r_i+1}", (0.14, 5.2, 0.14), cframe_from_euler(hx + rx_o, hy + 3.1, hz + 1.85, math.radians(-10), 0, 0), (168, 124, 78), "Wood", can_collide=False)
+    make_part(hut, "BaitCrate1", (1.6, 1.3, 1.4), cframe_from_euler(hx - 2.6, hy + 1.05, hz - 0.6, 0, 0.25, 0), (146, 108, 68), "WoodPlanks")
+    make_part(hut, "BaitCrate2", (1.3, 1.0, 1.2), cframe_from_euler(hx - 1.1, hy + 0.90, hz - 0.9, 0, -0.35, 0), (126, 92, 58), "WoodPlanks")
+    make_part(hut, "HutLanternBulb", (0.55, 0.65, 0.55), cframe_from_euler(hx + 2.8, hy + 5.8, hz - 2.1), (255, 206, 134), "Neon", can_collide=False, cast_shadow=False)
 
 
 def build_trail_lanterns(world_root: ET.Element):
@@ -908,6 +1306,8 @@ def build_place() -> str:
     build_alpine_landmarks(world_model)
     build_trail_lanterns(world_model)
     build_nature_scatter(world_model)
+    build_world_details(world_model)
+    build_story_props(world_model)
 
     _, ms_props = make_item(root, "MaterialService", "MaterialService")
     add_prop(ms_props, "bool", "Use2022Materials", "true")
