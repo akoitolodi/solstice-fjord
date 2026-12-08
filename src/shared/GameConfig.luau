@@ -12,6 +12,7 @@ GameConfig.RemoteNames = {
 	"FishingAction",
 	"GliderAction",
 	"WorldToast",
+	"ProgressionAction",
 }
 
 GameConfig.SeasonOrder = {

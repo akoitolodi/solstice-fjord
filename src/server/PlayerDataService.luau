@@ -1,7 +1,8 @@
 --!strict
 -- PlayerDataService.luau
--- Full-stack DataStore persistence for discovered viewpoints, fishing log, and preferences,
--- with graceful in-memory fallback when Studio API access is disabled.
+-- Full-stack DataStore v2 persistence with seamless v1->v2 migration, retroactive coin credit,
+-- viewpoints, fishing log, postcards, cabin decor placements, shop-free unlocks, daily suggestions,
+-- and graceful in-memory fallback when Studio API access is disabled.
 
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
@@ -9,15 +10,21 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local GameConfig = require(Modules:WaitForChild("GameConfig"))
+local WorldLayout = require(Modules:WaitForChild("WorldLayout"))
+local FishCatalog = require(Modules:WaitForChild("FishCatalog"))
+local RewardCatalog = require(Modules:WaitForChild("RewardCatalog"))
 local InteractionRegistry = require(Modules:WaitForChild("InteractionRegistry"))
 
 local PlayerDataService = {}
 
-local DATASTORE_NAME = "SolsticeFjord_PlayerData_v1"
-local store: GlobalDataStore? = nil
+local DATASTORE_NAME_V2 = "SolsticeFjord_PlayerData_v2"
+local DATASTORE_NAME_V1 = "SolsticeFjord_PlayerData_v1"
+local storeV2: GlobalDataStore? = nil
+local storeV1: GlobalDataStore? = nil
 
 pcall(function()
-	store = DataStoreService:GetDataStore(DATASTORE_NAME)
+	storeV2 = DataStoreService:GetDataStore(DATASTORE_NAME_V2)
+	storeV1 = DataStoreService:GetDataStore(DATASTORE_NAME_V1)
 end)
 
 export type FishRecord = {
@@ -25,10 +32,27 @@ export type FishRecord = {
 	bestKg: number,
 }
 
+export type EquippedState = {
+	holdable: string,
+	rod: string,
+	kayak: string,
+}
+
 export type PlayerProfile = {
+	schemaVersion: number,
+	coins: number,
 	discoveries: { [string]: boolean },
 	fishLog: { [string]: FishRecord },
 	totalCatches: number,
+	postcards: { [string]: boolean },
+	unlocks: { [string]: boolean },
+	cabinDecor: { [string]: boolean },
+	equipped: EquippedState,
+	firstActivities: { [string]: boolean },
+	dailyDay: number,
+	dailyCompleted: { [string]: boolean },
+	auroraUnlocked: boolean,
+	auroraPreview: boolean,
 	preferences: { [string]: any },
 }
 
@@ -50,17 +74,92 @@ end
 
 local function makeDefaultProfile(): PlayerProfile
 	return {
+		schemaVersion = 2,
+		coins = 0,
 		discoveries = {},
 		fishLog = {},
 		totalCatches = 0,
+		postcards = {},
+		unlocks = {
+			CedarClassic = true,
+			WarmCedar = true,
+		},
+		cabinDecor = {},
+		equipped = {
+			holdable = "",
+			rod = "CedarClassic",
+			kayak = "WarmCedar",
+		},
+		firstActivities = {},
+		dailyDay = RewardCatalog.GetTodayKey(),
+		dailyCompleted = {},
+		auroraUnlocked = false,
+		auroraPreview = false,
 		preferences = deepCopy(GameConfig.DefaultPreferences),
 	}
+end
+
+local function countTrue(tbl: { [string]: boolean }): number
+	local n = 0
+	for _, v in pairs(tbl) do
+		if v == true then
+			n += 1
+		end
+	end
+	return n
+end
+
+local function countKeys(tbl: { [string]: any }): number
+	local n = 0
+	for _ in pairs(tbl) do
+		n += 1
+	end
+	return n
+end
+
+local function ensureTodayRollover(prof: PlayerProfile): boolean
+	local today = RewardCatalog.GetTodayKey()
+	if prof.dailyDay ~= today then
+		prof.dailyDay = today
+		prof.dailyCompleted = {}
+		return true
+	end
+	return false
+end
+
+local function CheckJournalCompletion(prof: PlayerProfile): boolean
+	if prof.auroraUnlocked then
+		return false
+	end
+	local discCount = countTrue(prof.discoveries)
+	local fishCount = countKeys(prof.fishLog)
+	local cardCount = countTrue(prof.postcards)
+	local decorOwned = 0
+	for _, d in ipairs(RewardCatalog.CabinDecor) do
+		if prof.unlocks[d.id] == true then
+			decorOwned += 1
+		end
+	end
+	if
+		discCount >= #WorldLayout.Landmarks
+		and fishCount >= #FishCatalog.Species
+		and cardCount >= #WorldLayout.Landmarks
+		and decorOwned >= #RewardCatalog.CabinDecor
+	then
+		prof.auroraUnlocked = true
+		prof.auroraPreview = true
+		return true
+	end
+	return false
 end
 
 local function reconcileProfile(raw: any): PlayerProfile
 	local prof = makeDefaultProfile()
 	if type(raw) ~= "table" then
 		return prof
+	end
+	if type(raw.coins) == "number" and raw.coins >= 0 then
+		prof.coins = math.floor(raw.coins)
 	end
 	if type(raw.discoveries) == "table" then
 		for k, v in pairs(raw.discoveries) do
@@ -82,6 +181,61 @@ local function reconcileProfile(raw: any): PlayerProfile
 	if type(raw.totalCatches) == "number" then
 		prof.totalCatches = raw.totalCatches
 	end
+	if type(raw.postcards) == "table" then
+		for k, v in pairs(raw.postcards) do
+			if type(k) == "string" and v == true then
+				prof.postcards[k] = true
+			end
+		end
+	end
+	if type(raw.unlocks) == "table" then
+		for k, v in pairs(raw.unlocks) do
+			if type(k) == "string" and v == true then
+				prof.unlocks[k] = true
+			end
+		end
+	end
+	if type(raw.cabinDecor) == "table" then
+		for k, v in pairs(raw.cabinDecor) do
+			if type(k) == "string" and v == true and prof.unlocks[k] == true then
+				prof.cabinDecor[k] = true
+			end
+		end
+	end
+	if type(raw.equipped) == "table" then
+		if type(raw.equipped.holdable) == "string" and (raw.equipped.holdable == "" or prof.unlocks[raw.equipped.holdable] == true) then
+			prof.equipped.holdable = raw.equipped.holdable
+		end
+		if type(raw.equipped.rod) == "string" and prof.unlocks[raw.equipped.rod] == true then
+			prof.equipped.rod = raw.equipped.rod
+		end
+		if type(raw.equipped.kayak) == "string" and prof.unlocks[raw.equipped.kayak] == true then
+			prof.equipped.kayak = raw.equipped.kayak
+		end
+	end
+	if type(raw.firstActivities) == "table" then
+		for k, v in pairs(raw.firstActivities) do
+			if type(k) == "string" and v == true then
+				prof.firstActivities[k] = true
+			end
+		end
+	end
+	if type(raw.dailyDay) == "number" then
+		prof.dailyDay = math.floor(raw.dailyDay)
+	end
+	if type(raw.dailyCompleted) == "table" then
+		for k, v in pairs(raw.dailyCompleted) do
+			if type(k) == "string" and v == true then
+				prof.dailyCompleted[k] = true
+			end
+		end
+	end
+	if type(raw.auroraUnlocked) == "boolean" then
+		prof.auroraUnlocked = raw.auroraUnlocked
+	end
+	if type(raw.auroraPreview) == "boolean" then
+		prof.auroraPreview = raw.auroraPreview and prof.auroraUnlocked
+	end
 	if type(raw.preferences) == "table" then
 		for k, v in pairs(raw.preferences) do
 			if k == "audio" and type(v) == "table" then
@@ -95,36 +249,56 @@ local function reconcileProfile(raw: any): PlayerProfile
 			end
 		end
 	end
+	ensureTodayRollover(prof)
+	CheckJournalCompletion(prof)
 	return prof
 end
 
 function PlayerDataService.LoadPlayer(player: Player): PlayerProfile
 	local key = "player_" .. tostring(player.UserId)
-	local loaded: any = nil
-	if store then
+	local loadedV2: any = nil
+	local loadedV1: any = nil
+	if storeV2 then
 		local ok, res = pcall(function()
-			return store:GetAsync(key)
+			return storeV2:GetAsync(key)
 		end)
 		if ok then
-			loaded = res
+			loadedV2 = res
 		end
 	end
-	local prof = reconcileProfile(loaded)
+	if loadedV2 == nil and storeV1 then
+		local ok, res = pcall(function()
+			return storeV1:GetAsync(key)
+		end)
+		if ok then
+			loadedV1 = res
+		end
+	end
+
+	local migratedFromV1 = (loadedV2 == nil and loadedV1 ~= nil)
+	local prof = reconcileProfile(loadedV2 or loadedV1)
+	if migratedFromV1 then
+		local discCount = countTrue(prof.discoveries)
+		local uniqueFishCount = countKeys(prof.fishLog)
+		local retroCoins = discCount * 25 + prof.totalCatches * 20 + uniqueFishCount * 15
+		prof.coins += retroCoins
+	end
+	prof.schemaVersion = 2
 	profiles[player] = prof
-	dirty[player] = false
+	dirty[player] = migratedFromV1
 	PlayerDataService.SyncPlayer(player)
 	return prof
 end
 
 function PlayerDataService.SavePlayer(player: Player)
 	local prof = profiles[player]
-	if not prof or not dirty[player] or not store then
+	if not prof or not dirty[player] or not storeV2 then
 		return
 	end
 	local key = "player_" .. tostring(player.UserId)
 	local snapshot = deepCopy(prof)
 	local ok = pcall(function()
-		store:SetAsync(key, snapshot)
+		storeV2:SetAsync(key, snapshot)
 	end)
 	if ok then
 		dirty[player] = false
@@ -137,6 +311,7 @@ function PlayerDataService.GetProfile(player: Player): PlayerProfile
 		prof = makeDefaultProfile()
 		profiles[player] = prof
 	end
+	ensureTodayRollover(prof)
 	return prof
 end
 
@@ -146,22 +321,37 @@ function PlayerDataService.SyncPlayer(player: Player)
 	end
 	local prof = profiles[player]
 	if prof then
+		ensureTodayRollover(prof)
 		dataSyncRemote:FireClient(player, prof)
 	end
 end
 
-function PlayerDataService.RecordDiscovery(player: Player, landmarkId: string): boolean
-	local prof = PlayerDataService.GetProfile(player)
-	if prof.discoveries[landmarkId] then
-		return false
+function PlayerDataService.AddCoins(player: Player, amount: number): number
+	if amount <= 0 then
+		return 0
 	end
-	prof.discoveries[landmarkId] = true
+	local prof = PlayerDataService.GetProfile(player)
+	local delta = math.floor(amount)
+	prof.coins += delta
 	dirty[player] = true
-	PlayerDataService.SyncPlayer(player)
-	return true
+	return delta
 end
 
-function PlayerDataService.RecordCatch(player: Player, fishId: string, weightKg: number): (boolean, boolean)
+function PlayerDataService.RecordDiscovery(player: Player, landmarkId: string): (boolean, number, boolean)
+	local prof = PlayerDataService.GetProfile(player)
+	if prof.discoveries[landmarkId] then
+		return false, 0, false
+	end
+	prof.discoveries[landmarkId] = true
+	local coinsAwarded = RewardCatalog.CoinRewards.ViewpointDiscovery
+	prof.coins += coinsAwarded
+	local auroraJustUnlocked = CheckJournalCompletion(prof)
+	dirty[player] = true
+	PlayerDataService.SyncPlayer(player)
+	return true, coinsAwarded, auroraJustUnlocked
+end
+
+function PlayerDataService.RecordCatch(player: Player, fishId: string, weightKg: number, rarity: string?): (boolean, boolean, number, boolean)
 	local prof = PlayerDataService.GetProfile(player)
 	local rec = prof.fishLog[fishId]
 	local isFirst = (rec == nil)
@@ -178,9 +368,147 @@ function PlayerDataService.RecordCatch(player: Player, fishId: string, weightKg:
 		end
 	end
 	prof.totalCatches += 1
+	local baseCoins = RewardCatalog.CoinRewards.FishByRarity[rarity or "Common"] or 10
+	local bonusCoins = if isFirst then RewardCatalog.CoinRewards.FirstSpeciesBonus else 0
+	local totalCoins = baseCoins + bonusCoins
+	prof.coins += totalCoins
+	local auroraJustUnlocked = CheckJournalCompletion(prof)
 	dirty[player] = true
 	PlayerDataService.SyncPlayer(player)
-	return isFirst, isNewRecord
+	return isFirst, isNewRecord, totalCoins, auroraJustUnlocked
+end
+
+function PlayerDataService.RecordPostcard(player: Player, landmarkId: string): (boolean, number, boolean)
+	if not WorldLayout.LandmarkById[landmarkId] then
+		return false, 0, false
+	end
+	local prof = PlayerDataService.GetProfile(player)
+	if prof.postcards[landmarkId] then
+		return false, 0, false
+	end
+	prof.postcards[landmarkId] = true
+	local coinsAwarded = RewardCatalog.CoinRewards.PostcardStamp
+	prof.coins += coinsAwarded
+	local auroraJustUnlocked = CheckJournalCompletion(prof)
+	dirty[player] = true
+	PlayerDataService.SyncPlayer(player)
+	return true, coinsAwarded, auroraJustUnlocked
+end
+
+function PlayerDataService.RecordFirstActivity(player: Player, activityId: string): (boolean, number)
+	local prof = PlayerDataService.GetProfile(player)
+	if prof.firstActivities[activityId] then
+		return false, 0
+	end
+	prof.firstActivities[activityId] = true
+	local coinsAwarded = RewardCatalog.CoinRewards.FirstActivity
+	prof.coins += coinsAwarded
+	dirty[player] = true
+	PlayerDataService.SyncPlayer(player)
+	return true, coinsAwarded
+end
+
+function PlayerDataService.TryCompleteDaily(player: Player, kind: string, target: string): { string }
+	local prof = PlayerDataService.GetProfile(player)
+	ensureTodayRollover(prof)
+	local todays = RewardCatalog.GetDailySuggestions(prof.dailyDay)
+	local completedTitles: { string } = {}
+	for _, s in ipairs(todays) do
+		if s.kind == kind and s.target == target and prof.dailyCompleted[s.id] ~= true then
+			prof.dailyCompleted[s.id] = true
+			prof.coins += s.reward
+			table.insert(completedTitles, s.title)
+		end
+	end
+	if #completedTitles > 0 then
+		dirty[player] = true
+		PlayerDataService.SyncPlayer(player)
+	end
+	return completedTitles
+end
+
+function PlayerDataService.UnlockItem(player: Player, itemId: string): (boolean, string?, boolean)
+	local cat, itemDef = RewardCatalog.FindUnlockItem(itemId)
+	if not cat or not itemDef then
+		return false, "Unknown collection item", false
+	end
+	local prof = PlayerDataService.GetProfile(player)
+	if prof.unlocks[itemId] == true then
+		return false, "Already unlocked", false
+	end
+	if prof.coins < itemDef.cost then
+		return false, string.format("Need %d more coins", itemDef.cost - prof.coins), false
+	end
+	prof.coins -= itemDef.cost
+	prof.unlocks[itemId] = true
+	if cat == "CabinDecor" then
+		prof.cabinDecor[itemId] = true
+	elseif cat == "Holdable" then
+		prof.equipped.holdable = itemId
+	elseif cat == "Rod" then
+		prof.equipped.rod = itemId
+	elseif cat == "Kayak" then
+		prof.equipped.kayak = itemId
+	end
+	local auroraJustUnlocked = CheckJournalCompletion(prof)
+	dirty[player] = true
+	PlayerDataService.SyncPlayer(player)
+	return true, nil, auroraJustUnlocked
+end
+
+function PlayerDataService.EquipItem(player: Player, category: string, itemId: string): (boolean, string?)
+	local prof = PlayerDataService.GetProfile(player)
+	if category == "Holdable" then
+		if itemId == "" then
+			prof.equipped.holdable = ""
+		elseif prof.unlocks[itemId] == true and RewardCatalog.HoldablesById[itemId] then
+			prof.equipped.holdable = itemId
+		else
+			return false, "Holdable not unlocked"
+		end
+	elseif category == "Rod" then
+		if prof.unlocks[itemId] == true and RewardCatalog.FishingRodsById[itemId] then
+			prof.equipped.rod = itemId
+		else
+			return false, "Fishing rod not unlocked"
+		end
+	elseif category == "Kayak" then
+		if prof.unlocks[itemId] == true and RewardCatalog.KayakFinishesById[itemId] then
+			prof.equipped.kayak = itemId
+		else
+			return false, "Kayak finish not unlocked"
+		end
+	else
+		return false, "Invalid equip category"
+	end
+	dirty[player] = true
+	PlayerDataService.SyncPlayer(player)
+	return true, nil
+end
+
+function PlayerDataService.ToggleCabinDecor(player: Player, decorId: string): (boolean, string?)
+	if not RewardCatalog.CabinDecorById[decorId] then
+		return false, "Unknown cabin decoration"
+	end
+	local prof = PlayerDataService.GetProfile(player)
+	if prof.unlocks[decorId] ~= true then
+		return false, "Unlock this decoration first"
+	end
+	prof.cabinDecor[decorId] = if prof.cabinDecor[decorId] == true then false else true
+	dirty[player] = true
+	PlayerDataService.SyncPlayer(player)
+	return true, nil
+end
+
+function PlayerDataService.SetAuroraPreview(player: Player, enabled: boolean): (boolean, string?)
+	local prof = PlayerDataService.GetProfile(player)
+	if not prof.auroraUnlocked then
+		return false, "Complete your Journal collections to awaken the Northern Lights"
+	end
+	prof.auroraPreview = (enabled == true)
+	dirty[player] = true
+	PlayerDataService.SyncPlayer(player)
+	return true, nil
 end
 
 function PlayerDataService.UpdatePreferences(player: Player, delta: any): (boolean, string?)

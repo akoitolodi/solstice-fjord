@@ -62,5 +62,11 @@ end
 
 -- 3. Raycast-snap trees/boulders/lanterns flush to terrain & activate waterfall/steam/prompts
 xpcall(function()
-	WorldBuilder.Setup(ActivityService.LaunchKayakForPlayer, ActivityService.LaunchGliderFromPad, remotesFolder)
+	WorldBuilder.Setup(
+		ActivityService.LaunchKayakForPlayer,
+		ActivityService.LaunchGliderFromPad,
+		remotesFolder,
+		ActivityService.OnBenchSat,
+		ActivityService.OnCampfireToggled
+	)
 end, warn)

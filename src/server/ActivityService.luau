@@ -1,6 +1,7 @@
 --!strict
 -- ActivityService.luau
--- Server-authoritative manager for Landmark Discoveries, Fast Travel, Wooden Kayaks, Cozy Fishing, and Alpine Hang-Gliders.
+-- Server-authoritative manager for Landmark Discoveries, Fast Travel, Wooden Kayaks, Cozy Fishing,
+-- Alpine Hang-Gliders, Coins, Postcards, Cabin Decor, Unlocks, Emotes, and Daily Gentle Suggestions.
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -9,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local WorldLayout = require(Modules:WaitForChild("WorldLayout"))
 local FishCatalog = require(Modules:WaitForChild("FishCatalog"))
+local RewardCatalog = require(Modules:WaitForChild("RewardCatalog"))
 local InteractionRegistry = require(Modules:WaitForChild("InteractionRegistry"))
 
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
@@ -25,6 +27,41 @@ local fishingRemote: RemoteEvent
 local gliderRemote: RemoteEvent
 local fastTravelRemote: RemoteEvent
 local boatRemote: RemoteEvent
+local progressionRemote: RemoteEvent
+
+local function notifyAuroraUnlocked(player: Player)
+	toastRemote:FireClient(player, {
+		title = "Northern Lights Awakened",
+		subtitle = "Journal Complete! Look above Glacier Summit & toggle anytime in Journal",
+		chime = true,
+	})
+end
+
+local function awardFirstActivityAndDaily(player: Player, activityId: string)
+	local isFirst, firstCoins = PlayerDataService.RecordFirstActivity(player, activityId)
+	local dailyTitles = PlayerDataService.TryCompleteDaily(player, "Activity", activityId)
+	if #dailyTitles > 0 then
+		toastRemote:FireClient(player, {
+			title = "Daily Suggestion Complete",
+			subtitle = dailyTitles[1] .. " · +30 coins",
+			chime = true,
+		})
+	elseif isFirst and firstCoins > 0 then
+		toastRemote:FireClient(player, {
+			title = "First Time: " .. activityId,
+			subtitle = string.format("+%d coins added to your pouch", firstCoins),
+			chime = true,
+		})
+	end
+end
+
+function ActivityService.OnBenchSat(player: Player)
+	awardFirstActivityAndDaily(player, "Bench")
+end
+
+function ActivityService.OnCampfireToggled(player: Player)
+	awardFirstActivityAndDaily(player, "Campfire")
+end
 
 local function removeGlider(character: Model?)
 	if not character then
@@ -89,6 +126,9 @@ end
 local function spawnKayakModel(player: Player, spawnCF: CFrame): Model
 	removeKayak(player)
 
+	local prof = PlayerDataService.GetProfile(player)
+	local finish = RewardCatalog.KayakFinishesById[prof.equipped.kayak] or RewardCatalog.KayakFinishesById.WarmCedar
+
 	local kayak = Instance.new("Model")
 	kayak.Name = "SolsticeKayak_" .. tostring(player.UserId)
 	kayak:SetAttribute("OwnerUserId", player.UserId)
@@ -98,7 +138,7 @@ local function spawnKayakModel(player: Player, spawnCF: CFrame): Model
 	seat.Name = "HelmSeat"
 	seat.Size = Vector3.new(2.4, 0.5, 2.6)
 	seat.CFrame = spawnCF * CFrame.new(0, 0.25, 0)
-	seat.Color = Color3.fromRGB(168, 92, 54)
+	seat.Color = finish.trimColor
 	seat.Material = Enum.Material.WoodPlanks
 	seat.HeadsUpDisplay = false
 	seat.MaxSpeed = 0
@@ -127,13 +167,13 @@ local function spawnKayakModel(player: Player, spawnCF: CFrame): Model
 		return p
 	end
 
-	-- Rich cedar kayak body, gunwales, tapered bow/stern, bow lantern, & paddle rack
-	attachHull("HullCenter", Vector3.new(3.4, 0.9, 6.2), CFrame.new(0, -0.35, 0), Color3.fromRGB(142, 82, 46), Enum.Material.WoodPlanks, nil, false)
-	attachHull("GunwaleLeft", Vector3.new(0.45, 0.85, 6.4), CFrame.new(-1.55, 0.15, 0), Color3.fromRGB(108, 60, 34), Enum.Material.Wood, nil, true)
-	attachHull("GunwaleRight", Vector3.new(0.45, 0.85, 6.4), CFrame.new(1.55, 0.15, 0), Color3.fromRGB(108, 60, 34), Enum.Material.Wood, nil, true)
-	attachHull("BowNose", Vector3.new(2.2, 0.85, 3.2), CFrame.new(0, -0.15, -4.4) * CFrame.Angles(0, math.rad(45), 0), Color3.fromRGB(154, 92, 52), Enum.Material.WoodPlanks, nil, true)
-	attachHull("SternTail", Vector3.new(2.0, 0.8, 2.8), CFrame.new(0, -0.15, 4.2) * CFrame.Angles(0, math.rad(45), 0), Color3.fromRGB(134, 76, 44), Enum.Material.WoodPlanks, nil, true)
-	attachHull("CushionBack", Vector3.new(2.2, 1.1, 0.4), CFrame.new(0, 0.65, 1.35) * CFrame.Angles(math.rad(-14), 0, 0), Color3.fromRGB(204, 178, 138), Enum.Material.Fabric, nil, true)
+	-- Cedar kayak body, gunwales, tapered bow/stern & backrest styled with equipped finish
+	attachHull("HullCenter", Vector3.new(3.4, 0.9, 6.2), CFrame.new(0, -0.35, 0), finish.hullColor, Enum.Material.WoodPlanks, nil, false)
+	attachHull("GunwaleLeft", Vector3.new(0.45, 0.85, 6.4), CFrame.new(-1.55, 0.15, 0), finish.trimColor, Enum.Material.Wood, nil, true)
+	attachHull("GunwaleRight", Vector3.new(0.45, 0.85, 6.4), CFrame.new(1.55, 0.15, 0), finish.trimColor, Enum.Material.Wood, nil, true)
+	attachHull("BowNose", Vector3.new(2.2, 0.85, 3.2), CFrame.new(0, -0.15, -4.4) * CFrame.Angles(0, math.rad(45), 0), finish.hullColor, Enum.Material.WoodPlanks, nil, true)
+	attachHull("SternTail", Vector3.new(2.0, 0.8, 2.8), CFrame.new(0, -0.15, 4.2) * CFrame.Angles(0, math.rad(45), 0), finish.hullColor, Enum.Material.WoodPlanks, nil, true)
+	attachHull("CushionBack", Vector3.new(2.2, 1.1, 0.4), CFrame.new(0, 0.65, 1.35) * CFrame.Angles(math.rad(-14), 0, 0), finish.cushionColor, Enum.Material.Fabric, nil, true)
 
 	local lantern = attachHull("BowLantern", Vector3.new(0.55, 0.65, 0.55), CFrame.new(0, 0.72, -5.2), Color3.fromRGB(255, 206, 128), Enum.Material.Neon, nil, true)
 	lantern.CanCollide = false
@@ -194,6 +234,7 @@ function ActivityService.LaunchKayakForPlayer(player: Player, dockId: string)
 		subtitle = "Move with thumbstick or WASD · Tap Exit when ready",
 		chime = false,
 	})
+	awardFirstActivityAndDaily(player, "Kayak")
 end
 
 function ActivityService.LaunchGliderFromPad(player: Player)
@@ -218,6 +259,7 @@ function ActivityService.LaunchGliderFromPad(player: Player)
 		subtitle = "Steer left or right to bank gently over Solstice Fjord",
 		chime = false,
 	})
+	awardFirstActivityAndDaily(player, "Glider")
 end
 
 function ActivityService.Init(remotesFolder: Folder)
@@ -226,12 +268,14 @@ function ActivityService.Init(remotesFolder: Folder)
 	gliderRemote = remotesFolder:WaitForChild("GliderAction") :: RemoteEvent
 	fastTravelRemote = remotesFolder:WaitForChild("FastTravelRequest") :: RemoteEvent
 	boatRemote = remotesFolder:WaitForChild("BoatRequest") :: RemoteEvent
+	progressionRemote = remotesFolder:WaitForChild("ProgressionAction") :: RemoteEvent
 
 	InteractionRegistry.RegisterServerRemote(toastRemote, "ActivityService")
 	InteractionRegistry.RegisterServerRemote(fishingRemote, "ActivityService")
 	InteractionRegistry.RegisterServerRemote(gliderRemote, "ActivityService")
 	InteractionRegistry.RegisterServerRemote(fastTravelRemote, "ActivityService")
 	InteractionRegistry.RegisterServerRemote(boatRemote, "ActivityService")
+	InteractionRegistry.RegisterServerRemote(progressionRemote, "ActivityService")
 
 	local lastClientLog: { [Player]: number } = {}
 	toastRemote.OnServerEvent:Connect(function(player: Player, payload: any)
@@ -242,6 +286,99 @@ function ActivityService.Init(remotesFolder: Folder)
 		lastClientLog[player] = now
 		if type(payload) == "table" and type(payload.message) == "string" then
 			warn("[SolsticeFjord][ClientReport]", player.Name, tostring(payload.context or ""), payload.message)
+		end
+	end)
+
+	-- Phase 3 ProgressionAction handler (Postcards, Unlocks, Equip, Cabin Decor, Emotes, Aurora)
+	progressionRemote.OnServerEvent:Connect(function(player: Player, payload: any)
+		if type(payload) ~= "table" or type(payload.action) ~= "string" then
+			progressionRemote:FireClient(player, { ok = false, reason = "Invalid progression payload" })
+			return
+		end
+		local act = payload.action
+		if act == "PostcardSnap" then
+			local character = player.Character
+			local root = if character then character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
+			if not root then
+				progressionRemote:FireClient(player, { ok = false, action = "PostcardSnap", reason = "Character not ready" })
+				return
+			end
+			local pos = root.Position
+			local closest: WorldLayout.LandmarkDef? = nil
+			local bestDist = 85.0
+			for _, lm in ipairs(WorldLayout.Landmarks) do
+				local d = (pos - lm.position).Magnitude
+				if d <= bestDist then
+					bestDist = d
+					closest = lm
+				end
+			end
+			if closest then
+				local isNew, coins, auroraJust = PlayerDataService.RecordPostcard(player, closest.id)
+				local dailyTitles = PlayerDataService.TryCompleteDaily(player, "Postcard", closest.id)
+				progressionRemote:FireClient(player, {
+					ok = true,
+					action = "PostcardSnap",
+					landmarkId = closest.id,
+					isNew = isNew,
+					coins = coins,
+				})
+				if isNew then
+					toastRemote:FireClient(player, {
+						title = "Postcard Stamped",
+						subtitle = string.format("%s · +%d coins", closest.name, coins),
+						chime = true,
+					})
+				elseif #dailyTitles > 0 then
+					toastRemote:FireClient(player, {
+						title = "Daily Suggestion Complete",
+						subtitle = dailyTitles[1] .. " · +30 coins",
+						chime = true,
+					})
+				end
+				if auroraJust then
+					notifyAuroraUnlocked(player)
+				end
+			else
+				progressionRemote:FireClient(player, { ok = true, action = "PostcardSnap", landmarkId = nil })
+				toastRemote:FireClient(player, {
+					title = "Photo Captured",
+					subtitle = "Snap near any of the 8 landmarks to stamp a postcard",
+					chime = false,
+				})
+			end
+		elseif act == "Unlock" and type(payload.itemId) == "string" then
+			local ok, reason, auroraJust = PlayerDataService.UnlockItem(player, payload.itemId)
+			progressionRemote:FireClient(player, { ok = ok, action = "Unlock", itemId = payload.itemId, reason = reason })
+			if ok then
+				local _, def = RewardCatalog.FindUnlockItem(payload.itemId)
+				toastRemote:FireClient(player, {
+					title = "Unlocked!",
+					subtitle = if def then def.name else payload.itemId,
+					chime = true,
+				})
+				if auroraJust then
+					notifyAuroraUnlocked(player)
+				end
+			end
+		elseif act == "Equip" and type(payload.category) == "string" and type(payload.itemId) == "string" then
+			local ok, reason = PlayerDataService.EquipItem(player, payload.category, payload.itemId)
+			progressionRemote:FireClient(player, { ok = ok, action = "Equip", category = payload.category, itemId = payload.itemId, reason = reason })
+		elseif act == "ToggleCabinDecor" and type(payload.decorId) == "string" then
+			local ok, reason = PlayerDataService.ToggleCabinDecor(player, payload.decorId)
+			progressionRemote:FireClient(player, { ok = ok, action = "ToggleCabinDecor", decorId = payload.decorId, reason = reason })
+		elseif act == "TriggerEmote" and type(payload.emoteId) == "string" then
+			local prof = PlayerDataService.GetProfile(player)
+			if RewardCatalog.EmotesById[payload.emoteId] and prof.unlocks[payload.emoteId] == true then
+				progressionRemote:FireClient(player, { ok = true, action = "TriggerEmote", emoteId = payload.emoteId })
+			else
+				progressionRemote:FireClient(player, { ok = false, action = "TriggerEmote", reason = "Unlock this emote in Cozy Kit first" })
+			end
+		elseif act == "SetAuroraPreview" then
+			local ok, reason = PlayerDataService.SetAuroraPreview(player, payload.enabled == true)
+			progressionRemote:FireClient(player, { ok = ok, action = "SetAuroraPreview", enabled = payload.enabled == true, reason = reason })
+		else
+			progressionRemote:FireClient(player, { ok = false, action = act, reason = "Unknown progression action" })
 		end
 	end)
 
@@ -285,13 +422,26 @@ function ActivityService.Init(remotesFolder: Folder)
 		root.AssemblyAngularVelocity = Vector3.zero
 		root.CFrame = CFrame.lookAt(lm.fastTravelPos, lm.fastTravelLookAt)
 
-		local isNew = PlayerDataService.RecordDiscovery(player, lm.id)
+		local isNew, coins, auroraJust = PlayerDataService.RecordDiscovery(player, lm.id)
+		local dailyTitles = PlayerDataService.TryCompleteDaily(player, "Visit", lm.id)
 		fastTravelRemote:FireClient(player, { ok = true, landmarkId = lm.id })
 		toastRemote:FireClient(player, {
 			title = if isNew then "Viewpoint Discovered" else "Arrived",
-			subtitle = lm.name .. " · " .. tostring(lm.elevationMeters) .. "m",
+			subtitle = if isNew
+				then string.format("%s · %dm · +%d coins", lm.name, lm.elevationMeters, coins)
+				else string.format("%s · %dm", lm.name, lm.elevationMeters),
 			chime = isNew,
 		})
+		if #dailyTitles > 0 then
+			toastRemote:FireClient(player, {
+				title = "Daily Suggestion Complete",
+				subtitle = dailyTitles[1] .. " · +30 coins",
+				chime = true,
+			})
+		end
+		if auroraJust then
+			notifyAuroraUnlocked(player)
+		end
 	end)
 
 	-- Boat request handler (Exit / Stow / Launch)
@@ -333,6 +483,7 @@ function ActivityService.Init(remotesFolder: Folder)
 			fishingCounter += 1
 			local sid = fishingCounter
 			fishingState[player] = { state = "Waiting", biome = biome, sessionId = sid }
+			awardFirstActivityAndDaily(player, "Fishing")
 			local waitSec = 3.0 + math.random() * 2.8
 			task.delay(waitSec, function()
 				local st = fishingState[player]
@@ -363,7 +514,8 @@ function ActivityService.Init(remotesFolder: Folder)
 			local biome = st.biome
 			fishingState[player] = nil
 			local fish, kg = FishCatalog.PickForBiome(biome)
-			local isFirst, isRecord = PlayerDataService.RecordCatch(player, fish.id, kg)
+			local isFirst, isRecord, coinsAwarded, auroraJust = PlayerDataService.RecordCatch(player, fish.id, kg, fish.rarity)
+			local dailyTitles = PlayerDataService.TryCompleteDaily(player, "FishBiome", biome)
 			fishingRemote:FireClient(player, {
 				action = "Caught",
 				fishId = fish.id,
@@ -372,12 +524,23 @@ function ActivityService.Init(remotesFolder: Folder)
 				rarity = fish.rarity,
 				isFirst = isFirst,
 				isRecord = isRecord,
+				coins = coinsAwarded,
 			})
 			toastRemote:FireClient(player, {
 				title = (if isFirst then "New Catch: " else "Caught: ") .. fish.name,
-				subtitle = string.format("%.1f kg · %s%s", kg, fish.rarity, if isRecord then " · Best!" else ""),
+				subtitle = string.format("%.1f kg · %s%s · +%d coins", kg, fish.rarity, if isRecord then " · Best!" else "", coinsAwarded),
 				chime = true,
 			})
+			if #dailyTitles > 0 then
+				toastRemote:FireClient(player, {
+					title = "Daily Suggestion Complete",
+					subtitle = dailyTitles[1] .. " · +30 coins",
+					chime = true,
+				})
+			end
+			if auroraJust then
+				notifyAuroraUnlocked(player)
+			end
 		elseif act == "Cancel" then
 			fishingState[player] = nil
 		else
@@ -401,6 +564,7 @@ function ActivityService.Init(remotesFolder: Folder)
 			fishingState[player] = nil
 			createGliderWing(character)
 			gliderRemote:FireClient(player, { ok = true, active = true })
+			awardFirstActivityAndDaily(player, "Glider")
 		elseif payload.action == "Stow" then
 			removeGlider(character)
 			gliderRemote:FireClient(player, { ok = true, active = false })
@@ -460,13 +624,24 @@ function ActivityService.Init(remotesFolder: Folder)
 					for _, lm in ipairs(WorldLayout.Landmarks) do
 						local dist = (pos - lm.position).Magnitude
 						if dist <= lm.discoverRadius then
-							local isNew = PlayerDataService.RecordDiscovery(player, lm.id)
+							local isNew, coins, auroraJust = PlayerDataService.RecordDiscovery(player, lm.id)
+							local dailyTitles = PlayerDataService.TryCompleteDaily(player, "Visit", lm.id)
 							if isNew then
 								toastRemote:FireClient(player, {
 									title = "Viewpoint Discovered",
-									subtitle = lm.name .. " · " .. tostring(lm.elevationMeters) .. "m",
+									subtitle = string.format("%s · %dm · +%d coins", lm.name, lm.elevationMeters, coins),
 									chime = true,
 								})
+							end
+							if #dailyTitles > 0 then
+								toastRemote:FireClient(player, {
+									title = "Daily Suggestion Complete",
+									subtitle = dailyTitles[1] .. " · +30 coins",
+									chime = true,
+								})
+							end
+							if auroraJust then
+								notifyAuroraUnlocked(player)
 							end
 						end
 					end

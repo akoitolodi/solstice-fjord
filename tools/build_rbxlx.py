@@ -79,6 +79,7 @@ REMOTE_NAMES = [
     "FishingAction",
     "GliderAction",
     "WorldToast",
+    "ProgressionAction",
 ]
 
 # Mirror TerrainMath.Plateaus & Trails 1:1

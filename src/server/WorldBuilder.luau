@@ -361,7 +361,7 @@ local function createFireflies(fxFolder: Instance)
 	flies.Parent = campAnchor
 end
 
-local function setupCampfires(fxFolder: Instance)
+local function setupCampfires(fxFolder: Instance, onCampfireToggled: ((Player) -> ())?)
 	for _, cfDef in ipairs(WorldLayout.Campfires) do
 		local firePart = makeAnchor(fxFolder, cfDef.id .. "_FX", cfDef.position)
 		local fire = Instance.new("Fire")
@@ -392,17 +392,20 @@ local function setupCampfires(fxFolder: Instance)
 
 		local prompt = makePrompt(firePart, "Extinguish Fire", cfDef.name, 10, Enum.KeyCode.F)
 		local lit = true
-		prompt.Triggered:Connect(function()
+		prompt.Triggered:Connect(function(player: Player)
 			lit = not lit
 			fire.Enabled = lit
 			sparks.Enabled = lit
 			light.Enabled = lit
 			prompt.ActionText = if lit then "Extinguish Fire" else "Kindle Fire"
+			if onCampfireToggled then
+				onCampfireToggled(player)
+			end
 		end)
 	end
 end
 
-local function setupBenchPrompts(worldFolder: Instance, remotesFolder: Folder)
+local function setupBenchPrompts(worldFolder: Instance, remotesFolder: Folder, onBenchSat: ((Player) -> ())?)
 	local toastRemote = remotesFolder:WaitForChild("WorldToast") :: RemoteEvent
 	for _, inst in ipairs(worldFolder:GetDescendants()) do
 		if inst:IsA("Seat") and inst.Name == "BenchSeat" then
@@ -431,19 +434,28 @@ local function setupBenchPrompts(worldFolder: Instance, remotesFolder: Folder)
 						task.wait(0.05)
 					end
 					inst:Sit(hum)
+					if onBenchSat then
+						onBenchSat(player)
+					end
 				end)
 			end
 		end
 	end
 end
 
-function WorldBuilder.Setup(onBoatRequested: (Player, string) -> (), onGliderRequested: (Player) -> (), remotesFolder: Folder)
+function WorldBuilder.Setup(
+	onBoatRequested: (Player, string) -> (),
+	onGliderRequested: (Player) -> (),
+	remotesFolder: Folder,
+	onBenchSat: ((Player) -> ())?,
+	onCampfireToggled: ((Player) -> ())?
+)
 	local worldFolder = Workspace:FindFirstChild("SolsticeWorld")
 	if worldFolder then
 		upgradeSnowMaterials(worldFolder)
 		snapPropsToTerrain(worldFolder)
 		setupSignpostGuis(worldFolder)
-		setupBenchPrompts(worldFolder, remotesFolder)
+		setupBenchPrompts(worldFolder, remotesFolder, onBenchSat)
 	end
 
 	local fxFolder = Workspace:FindFirstChild("SolsticeDynamicFX")
@@ -456,7 +468,7 @@ function WorldBuilder.Setup(onBoatRequested: (Player, string) -> (), onGliderReq
 	createWaterfallAndShoreFX(fxFolder)
 	createHotSpringSteam(fxFolder)
 	createFireflies(fxFolder)
-	setupCampfires(fxFolder)
+	setupCampfires(fxFolder, onCampfireToggled)
 
 	for _, dock in ipairs(WorldLayout.BoatDocks) do
 		local anchor = makeAnchor(fxFolder, dock.id .. "_Prompt", dock.promptPos)
@@ -484,6 +496,13 @@ function WorldBuilder.Setup(onBoatRequested: (Player, string) -> (), onGliderReq
 	local gliderPrompt = makePrompt(gliderAnchor, "Launch Hang-Glider", WorldLayout.GliderPad.name, 15, Enum.KeyCode.G)
 	gliderPrompt.Triggered:Connect(function(player: Player)
 		onGliderRequested(player)
+	end)
+
+	local progressionRemote = remotesFolder:WaitForChild("ProgressionAction") :: RemoteEvent
+	local cabinAnchor = makeAnchor(fxFolder, "PineCampCabinDoor_Prompt", Vector3.new(91.0, 18.2, 124.0))
+	local cabinPrompt = makePrompt(cabinAnchor, "Decorate Cabin", "Whispering Pine Cabin", 12, Enum.KeyCode.E)
+	cabinPrompt.Triggered:Connect(function(player: Player)
+		progressionRemote:FireClient(player, { ok = true, action = "OpenCabinDecor" })
 	end)
 
 	local lighthouseBeacon = if worldFolder then worldFolder:FindFirstChild("LighthouseBeaconPivot", true) else nil
