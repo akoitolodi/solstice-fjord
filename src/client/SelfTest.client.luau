@@ -184,28 +184,43 @@ local function scrollButtonIntoView(sheetBody: ScrollingFrame?, btn: GuiObject)
 	if bodyH <= 0 then
 		return
 	end
+	if btnTop >= bodyTop + 2 and (btnTop + btnH) <= (bodyTop + bodyH - 2) then
+		return
+	end
 	local targetY = sheetBody.CanvasPosition.Y + (btnTop - bodyTop) - math.max(8, (bodyH - btnH) * 0.5)
 	sheetBody.CanvasPosition = Vector2.new(0, math.max(0, targetY))
 	waitFrames(2)
 end
 
 local function renderPanelResults(results: { TestResult })
+	local cam = Workspace.CurrentCamera
+	local vp = if cam then cam.ViewportSize else Vector2.new(844, 390)
+	panel.Size = UDim2.fromOffset(math.clamp(math.floor(vp.X - 36), 320, 560), math.clamp(math.floor(vp.Y - 84), 250, 330))
+
 	for _, ch in ipairs(logScroll:GetChildren()) do
 		ch:Destroy()
 	end
+	local pad = Instance.new("UIPadding")
+	pad.PaddingBottom = UDim.new(0, 8)
+	pad.PaddingRight = UDim.new(0, 6)
+	pad.Parent = logScroll
+
 	local layout = Instance.new("UIListLayout")
 	layout.Padding = UDim.new(0, 4)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = logScroll
 
 	local passCount = 0
 	local failCount = 0
 	local ordered: { TestResult } = {}
+	local causeCounts: { [string]: number } = {}
 	for _, r in ipairs(results) do
 		if r.passed then
 			passCount += 1
 		else
 			failCount += 1
 			table.insert(ordered, r)
+			causeCounts[r.reason] = (causeCounts[r.reason] or 0) + 1
 		end
 	end
 	for _, r in ipairs(results) do
@@ -219,19 +234,59 @@ local function renderPanelResults(results: { TestResult })
 	toggleBtn.Text = if failCount == 0 then string.format("OK %d/%d", passCount, #results) else string.format("FAIL %d", failCount)
 	toggleBtn.TextColor3 = if failCount == 0 then Color3.fromRGB(110, 210, 172) else Color3.fromRGB(255, 132, 118)
 
+	local orderIdx = 0
+	if failCount > 0 then
+		local causeParts: { string } = {}
+		for reasonStr, cnt in pairs(causeCounts) do
+			table.insert(causeParts, string.format("%s (x%d)", reasonStr, cnt))
+		end
+		table.sort(causeParts)
+		orderIdx += 1
+		local summaryBanner = Instance.new("TextLabel")
+		summaryBanner.BackgroundColor3 = Color3.fromRGB(74, 34, 38)
+		summaryBanner.BackgroundTransparency = 0.15
+		summaryBanner.Size = UDim2.new(1, -6, 0, 24)
+		summaryBanner.AutomaticSize = Enum.AutomaticSize.Y
+		summaryBanner.Font = Enum.Font.GothamSemibold
+		summaryBanner.TextSize = 11
+		summaryBanner.TextWrapped = true
+		summaryBanner.TextXAlignment = Enum.TextXAlignment.Left
+		summaryBanner.TextColor3 = Color3.fromRGB(255, 212, 198)
+		summaryBanner.Text = "Top causes: " .. table.concat(causeParts, " · ")
+		summaryBanner.LayoutOrder = orderIdx
+		summaryBanner.ZIndex = 34
+		addCorner(summaryBanner, 6)
+		local sp = Instance.new("UIPadding")
+		sp.PaddingLeft = UDim.new(0, 6)
+		sp.PaddingRight = UDim.new(0, 6)
+		sp.PaddingTop = UDim.new(0, 4)
+		sp.PaddingBottom = UDim.new(0, 4)
+		sp.Parent = summaryBanner
+		summaryBanner.Parent = logScroll
+	end
+
 	for _, r in ipairs(ordered) do
+		orderIdx += 1
 		local row = Instance.new("TextLabel")
 		row.BackgroundColor3 = if r.passed then Color3.fromRGB(24, 30, 40) else Color3.fromRGB(58, 28, 32)
 		row.BackgroundTransparency = 0.25
-		row.Size = UDim2.new(1, -6, 0, 24)
+		row.Size = UDim2.new(1, -6, 0, 22)
+		row.AutomaticSize = Enum.AutomaticSize.Y
 		row.Font = Enum.Font.Code
 		row.TextSize = 11
+		row.TextWrapped = true
 		row.TextXAlignment = Enum.TextXAlignment.Left
-		row.TextTruncate = Enum.TextTruncate.AtEnd
 		row.TextColor3 = if r.passed then Color3.fromRGB(218, 242, 228) else Color3.fromRGB(255, 186, 178)
-		row.Text = string.format(" %s | %s | %s", if r.passed then "PASS" else "FAIL", r.element, r.reason)
+		row.Text = string.format("%s | %s | %s", if r.passed then "PASS" else "FAIL", r.element, r.reason)
+		row.LayoutOrder = orderIdx
 		row.ZIndex = 34
 		addCorner(row, 6)
+		local rp = Instance.new("UIPadding")
+		rp.PaddingLeft = UDim.new(0, 6)
+		rp.PaddingRight = UDim.new(0, 6)
+		rp.PaddingTop = UDim.new(0, 3)
+		rp.PaddingBottom = UDim.new(0, 3)
+		rp.Parent = row
 		row.Parent = logScroll
 	end
 end
@@ -256,7 +311,7 @@ local function runFullAudit(): { TestResult }
 		return results
 	end
 
-	-- Hide test overlay & arrival veil while running hit-tests
+	-- Hide test overlay & arrival veil while running hit-tests, and reset transient UI state cleanly
 	testGui.Enabled = false
 	InteractionRegistry.TestMode = true
 	local arrivalGui = controls.GetArrivalGui() :: ScreenGui
@@ -266,7 +321,21 @@ local function runFullAudit(): { TestResult }
 		veil.Visible = false
 	end
 	local sheetBody = controls.GetSheetBody() :: ScrollingFrame
+	local utilityBar = controls.GetUtilityBar() :: Frame
+	local photoBar = controls.GetPhotoBar() :: Frame
 	local snap = controls.SnapshotProfile()
+
+	controls.HideToast()
+	controls.ExitPhotoMode()
+	controls.CloseSheet()
+	controls.ResetTestContext()
+	for _ = 1, 12 do
+		waitFrames(1)
+		if not controls.IsPhotoMode() and utilityBar.Visible and not photoBar.Visible then
+			break
+		end
+	end
+	waitFrames(1)
 
 	local function checkRegisteredButton(id: string)
 		local entry = InteractionRegistry.Handlers[id]
@@ -309,11 +378,12 @@ local function runFullAudit(): { TestResult }
 		local hits = playerGui:GetGuiObjectsAtPosition(cx, cy)
 		local top = hits[1]
 		if not top then
-			record(false, id, string.format("GetGuiObjectsAtPosition returned empty at (%.0f, %.0f)", cx, cy))
+			record(false, id, string.format("GetGuiObjectsAtPosition empty at (%.0f, %.0f)", cx, cy))
 			return
 		end
 		if top ~= btn and not top:IsDescendantOf(btn) then
-			record(false, id, string.format("Blocked by %s (ZIndex=%d, Active=%s)", top:GetFullName(), top.ZIndex, tostring(top.Active)))
+			local pName = if top.Parent then top.Parent.Name else "?"
+			record(false, id, string.format("Blocked: %s.%s (Z=%d, Act=%s)", pName, top.Name, top.ZIndex, tostring(top.Active)))
 			return
 		end
 		local okCall, callErr = pcall(entry.fn)
@@ -328,7 +398,6 @@ local function runFullAudit(): { TestResult }
 	local cam = Workspace.CurrentCamera
 	local vp = if cam then cam.ViewportSize else Vector2.new(844, 390)
 	local biomePill = controls.GetBiomePill() :: Frame
-	local utilityBar = controls.GetUtilityBar() :: Frame
 	local bRight = biomePill.AbsolutePosition.X + biomePill.AbsoluteSize.X
 	local uLeft = utilityBar.AbsolutePosition.X
 	if bRight > uLeft - 2 then
@@ -343,7 +412,11 @@ local function runFullAudit(): { TestResult }
 	checkRegisteredButton("PovBtn")
 	checkRegisteredButton("MenuBtn")
 	waitFrames(2)
-	-- Opening MenuBtn opens sheet; test Sheet Tabs & CloseSheetBtn
+	local sheetFrame = sheetBody.Parent :: Frame
+	if not sheetFrame.Visible then
+		controls.OpenSheet()
+		waitFrames(2)
+	end
 	checkRegisteredButton("Tab_Seasons")
 	checkRegisteredButton("Tab_Sky")
 	checkRegisteredButton("Tab_Travel")
@@ -435,7 +508,12 @@ local function runFullAudit(): { TestResult }
 
 	-- 9. Photo Mode entry, Capsule controls & Hide / Tap-to-Restore
 	checkRegisteredButton("PhotoQuickBtn")
-	waitFrames(3)
+	for _ = 1, 15 do
+		waitFrames(1)
+		if photoBar.Visible then
+			break
+		end
+	end
 	checkRegisteredButton("Photo_FovDown")
 	checkRegisteredButton("Photo_FovUp")
 	checkRegisteredButton("Photo_BlurDown")

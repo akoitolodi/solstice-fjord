@@ -342,6 +342,7 @@ def validate_luau_and_contracts(xml_root: ET.Element):
         "UISizeConstraint",
         "_Minus",
         "_Plus",
+        "Enum.SortOrder.LayoutOrder",
         "InteractionRegistry.Ready = true",
     ):
         if required_snippet not in hud_src:
@@ -360,7 +361,7 @@ def validate_luau_and_contracts(xml_root: ET.Element):
     selftest_src = sources.get("SelfTest.client.luau", "")
     if not selftest_src:
         raise ValidationError("Missing src/client/SelfTest.client.luau")
-    for req_st in ("GetGuiObjectsAtPosition", "pcall(", "[SF-TEST]", "RunService:IsStudio()"):
+    for req_st in ("GetGuiObjectsAtPosition", "pcall(", "[SF-TEST]", "RunService:IsStudio()", "controls.ExitPhotoMode()"):
         if req_st not in selftest_src:
             raise ValidationError(f"SelfTest.client.luau missing '{req_st}'")
 

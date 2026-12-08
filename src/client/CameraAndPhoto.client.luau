@@ -41,7 +41,11 @@ end
 
 local function enterPhotoMode()
 	local cam = Workspace.CurrentCamera
-	if not cam or photoActive then
+	if not cam then
+		return
+	end
+	if photoActive then
+		clientBus:Fire({ type = "PhotoModeState", active = true, fov = photoFOV })
 		return
 	end
 	photoActive = true
@@ -64,6 +68,7 @@ end
 
 local function exitPhotoMode()
 	if not photoActive then
+		clientBus:Fire({ type = "PhotoModeState", active = false })
 		return
 	end
 	photoActive = false

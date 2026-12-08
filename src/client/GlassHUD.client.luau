@@ -298,6 +298,9 @@ toastSub.Position = UDim2.fromOffset(12, 27)
 
 local toastVersion = 0
 local function showToast(title: string, sub: string)
+	if InteractionRegistry.TestMode then
+		return
+	end
 	toastVersion += 1
 	local myVer = toastVersion
 	toastTitle.Text = title
@@ -562,15 +565,17 @@ local function doFastTravel(landmarkId: string)
 end
 
 local renderSheet: () -> ()
+local renderVersion = 0
 
 local function scheduleRender()
 	if renderPending then
 		return
 	end
 	renderPending = true
+	local myVer = renderVersion
 	task.defer(function()
 		renderPending = false
-		if sheetOpen then
+		if sheetOpen and renderVersion == myVer then
 			renderSheet()
 		end
 	end)
@@ -588,6 +593,8 @@ local function refreshTabStyles()
 end
 
 renderSheet = function()
+	renderPending = false
+	renderVersion += 1
 	clearTabConnections()
 	InteractionRegistry.ClearTabHandlers(activeTab)
 	mapPlayerStatus = nil
@@ -608,25 +615,29 @@ renderSheet = function()
 	if activeTab == "Seasons" then
 		local list = Instance.new("UIListLayout")
 		list.Padding = UDim.new(0, 8)
+		list.SortOrder = Enum.SortOrder.LayoutOrder
 		list.Parent = sheetBody
 
 		local hdr = makeLabel(sheetBody, "Choose your world season anytime — terrain, trees, water & breeze transform live.", 11, false, C_MUTED, 18)
 		hdr.Size = UDim2.new(1, 0, 0, 28)
 		hdr.TextWrapped = true
 		hdr.TextXAlignment = Enum.TextXAlignment.Left
+		hdr.LayoutOrder = 1
 
 		local sGrid = Instance.new("Frame")
 		sGrid.BackgroundTransparency = 1
 		sGrid.Active = false
 		sGrid.Size = UDim2.new(1, 0, 0, 108)
+		sGrid.LayoutOrder = 2
 		sGrid.ZIndex = 17
 		sGrid.Parent = sheetBody
 		local sg = Instance.new("UIGridLayout")
 		sg.CellSize = UDim2.new(0.485, 0, 0, 48)
 		sg.CellPadding = UDim2.fromOffset(6, 6)
+		sg.SortOrder = Enum.SortOrder.LayoutOrder
 		sg.Parent = sGrid
 
-		for _, sid in ipairs({ "Spring", "Summer", "Autumn", "Winter" }) do
+		for sIdx, sid in ipairs({ "Spring", "Summer", "Autumn", "Winter" }) do
 			local sdef = GameConfig.Seasons[sid]
 			local sel = currentProfile.preferences.season == sid
 			local btn = makeButton(
@@ -637,6 +648,7 @@ renderSheet = function()
 				12,
 				20
 			)
+			btn.LayoutOrder = sIdx
 			if sel then
 				btn.TextColor3 = C_INK
 			end
@@ -670,6 +682,7 @@ renderSheet = function()
 			20
 		)
 		autoBtn.Size = UDim2.new(1, 0, 0, 40)
+		autoBtn.LayoutOrder = 3
 		if autoSel then
 			autoBtn.TextColor3 = C_INK
 		end
@@ -684,24 +697,28 @@ renderSheet = function()
 	elseif activeTab == "Sky" then
 		local list = Instance.new("UIListLayout")
 		list.Padding = UDim.new(0, 8)
+		list.SortOrder = Enum.SortOrder.LayoutOrder
 		list.Parent = sheetBody
 
 		local l1 = makeLabel(sheetBody, "TIME OF DAY & SKY MOOD", 10, true, C_AMBER, 18)
 		l1.Size = UDim2.new(1, 0, 0, 16)
 		l1.TextXAlignment = Enum.TextXAlignment.Left
+		l1.LayoutOrder = 1
 
 		local skyGrid = Instance.new("Frame")
 		skyGrid.BackgroundTransparency = 1
 		skyGrid.Active = false
 		skyGrid.Size = UDim2.new(1, 0, 0, 142)
+		skyGrid.LayoutOrder = 2
 		skyGrid.ZIndex = 17
 		skyGrid.Parent = sheetBody
 		local sg = Instance.new("UIGridLayout")
 		sg.CellSize = UDim2.new(0.485, 0, 0, 42)
 		sg.CellPadding = UDim2.fromOffset(6, 6)
+		sg.SortOrder = Enum.SortOrder.LayoutOrder
 		sg.Parent = skyGrid
 
-		for _, pid in ipairs(GameConfig.AtmosphereOrder) do
+		for pIdx, pid in ipairs(GameConfig.AtmosphereOrder) do
 			local pdef = GameConfig.AtmospherePresets[pid]
 			local sel = currentProfile.preferences.atmosphere == pid
 			local b = makeButton(
@@ -712,6 +729,7 @@ renderSheet = function()
 				11,
 				20
 			)
+			b.LayoutOrder = pIdx
 			if sel then
 				b.TextColor3 = C_INK
 			end
@@ -726,19 +744,22 @@ renderSheet = function()
 		local l2 = makeLabel(sheetBody, "WEATHER OVERLAY (Peaks snow naturally)", 10, true, C_AMBER, 18)
 		l2.Size = UDim2.new(1, 0, 0, 16)
 		l2.TextXAlignment = Enum.TextXAlignment.Left
+		l2.LayoutOrder = 3
 
 		local wRow = Instance.new("Frame")
 		wRow.BackgroundTransparency = 1
 		wRow.Active = false
 		wRow.Size = UDim2.new(1, 0, 0, 40)
+		wRow.LayoutOrder = 4
 		wRow.ZIndex = 17
 		wRow.Parent = sheetBody
 		local wg = Instance.new("UIGridLayout")
 		wg.CellSize = UDim2.new(0.32, 0, 0, 38)
 		wg.CellPadding = UDim2.fromOffset(5, 0)
+		wg.SortOrder = Enum.SortOrder.LayoutOrder
 		wg.Parent = wRow
 
-		for _, wid in ipairs(GameConfig.WeatherOrder) do
+		for wIdx, wid in ipairs(GameConfig.WeatherOrder) do
 			local sel = currentProfile.preferences.weather == wid
 			local wb = makeButton(
 				wRow,
@@ -748,6 +769,7 @@ renderSheet = function()
 				10,
 				20
 			)
+			wb.LayoutOrder = wIdx
 			wb.TextSize = 12
 			if sel then
 				wb.TextColor3 = C_INK
@@ -762,6 +784,7 @@ renderSheet = function()
 	elseif activeTab == "Travel" then
 		local list = Instance.new("UIListLayout")
 		list.Padding = UDim.new(0, 7)
+		list.SortOrder = Enum.SortOrder.LayoutOrder
 		list.Parent = sheetBody
 
 		local char = localPlayer.Character
@@ -770,16 +793,19 @@ renderSheet = function()
 		local hdr = makeLabel(sheetBody, "Tap Visit on any landmark to travel instantly.", 11, false, C_MUTED, 18)
 		hdr.Size = UDim2.new(1, 0, 0, 18)
 		hdr.TextXAlignment = Enum.TextXAlignment.Left
+		hdr.LayoutOrder = 1
 		mapPlayerStatus = hdr
 
-		for _, lm in ipairs(WorldLayout.Landmarks) do
+		for lmIdx, lm in ipairs(WorldLayout.Landmarks) do
 			local found = currentProfile.discoveries[lm.id] == true
 			local distM = if root then math.round((root.Position - lm.position).Magnitude) else lm.elevationMeters
 			local card = Instance.new("Frame")
+			card.Name = "TravelCard_" .. lm.id
 			card.Size = UDim2.new(1, 0, 0, 58)
 			card.BackgroundColor3 = C_GLASS_ALT
 			card.BackgroundTransparency = 0.28
 			card.Active = false
+			card.LayoutOrder = lmIdx + 1
 			card.ZIndex = 17
 			addCorner(card, 12)
 			addStroke(card, if found then 0.55 else 0.84, if found then C_AMBER else C_STROKE)
@@ -814,6 +840,7 @@ renderSheet = function()
 	elseif activeTab == "Journal" then
 		local list = Instance.new("UIListLayout")
 		list.Padding = UDim.new(0, 7)
+		list.SortOrder = Enum.SortOrder.LayoutOrder
 		list.Parent = sheetBody
 
 		local discCount = 0
@@ -826,14 +853,17 @@ renderSheet = function()
 		end
 
 		local tabRow = Instance.new("Frame")
+		tabRow.Name = "JournalTabRow"
 		tabRow.BackgroundTransparency = 1
 		tabRow.Active = false
 		tabRow.Size = UDim2.new(1, 0, 0, 36)
+		tabRow.LayoutOrder = 1
 		tabRow.ZIndex = 17
 		tabRow.Parent = sheetBody
 		local tg = Instance.new("UIGridLayout")
 		tg.CellSize = UDim2.new(0.485, 0, 0, 34)
 		tg.CellPadding = UDim2.fromOffset(6, 0)
+		tg.SortOrder = Enum.SortOrder.LayoutOrder
 		tg.Parent = tabRow
 
 		local t1 = makeButton(
@@ -844,6 +874,7 @@ renderSheet = function()
 			10,
 			22
 		)
+		t1.LayoutOrder = 1
 		if activeJournalTab == "Viewpoints" then
 			t1.TextColor3 = C_INK
 		end
@@ -861,6 +892,7 @@ renderSheet = function()
 			10,
 			22
 		)
+		t2.LayoutOrder = 2
 		if activeJournalTab == "Fish" then
 			t2.TextColor3 = C_INK
 		end
@@ -871,13 +903,15 @@ renderSheet = function()
 		end)
 
 		if activeJournalTab == "Viewpoints" then
-			for _, lm in ipairs(WorldLayout.Landmarks) do
+			for vIdx, lm in ipairs(WorldLayout.Landmarks) do
 				local found = currentProfile.discoveries[lm.id] == true
 				local card = Instance.new("Frame")
+				card.Name = "ViewpointCard_" .. lm.id
 				card.Size = UDim2.new(1, 0, 0, 64)
 				card.BackgroundColor3 = C_GLASS_ALT
 				card.BackgroundTransparency = if found then 0.25 else 0.52
 				card.Active = false
+				card.LayoutOrder = vIdx + 1
 				card.ZIndex = 17
 				addCorner(card, 11)
 				addStroke(card, 0.82, if found then C_AMBER else C_STROKE)
@@ -911,13 +945,15 @@ renderSheet = function()
 				end)
 			end
 		else
-			for _, f in ipairs(FishCatalog.Species) do
+			for fIdx, f in ipairs(FishCatalog.Species) do
 				local rec = currentProfile.fishLog[f.id]
 				local card = Instance.new("Frame")
+				card.Name = "FishCard_" .. f.id
 				card.Size = UDim2.new(1, 0, 0, 56)
 				card.BackgroundColor3 = C_GLASS_ALT
 				card.BackgroundTransparency = if rec then 0.25 else 0.55
 				card.Active = false
+				card.LayoutOrder = fIdx + 1
 				card.ZIndex = 17
 				addCorner(card, 10)
 				addStroke(card, 0.82)
@@ -941,24 +977,28 @@ renderSheet = function()
 	elseif activeTab == "Audio" then
 		local list = Instance.new("UIListLayout")
 		list.Padding = UDim.new(0, 8)
+		list.SortOrder = Enum.SortOrder.LayoutOrder
 		list.Parent = sheetBody
 
 		local glbl = makeLabel(sheetBody, "RENDER QUALITY PRESET", 10, true, C_AMBER, 18)
 		glbl.Size = UDim2.new(1, 0, 0, 16)
 		glbl.TextXAlignment = Enum.TextXAlignment.Left
+		glbl.LayoutOrder = 1
 
 		local gRow = Instance.new("Frame")
 		gRow.BackgroundTransparency = 1
 		gRow.Active = false
 		gRow.Size = UDim2.new(1, 0, 0, 38)
+		gRow.LayoutOrder = 2
 		gRow.ZIndex = 17
 		gRow.Parent = sheetBody
 		local gLayout = Instance.new("UIGridLayout")
 		gLayout.CellSize = UDim2.new(0.32, 0, 0, 36)
 		gLayout.CellPadding = UDim2.fromOffset(5, 0)
+		gLayout.SortOrder = Enum.SortOrder.LayoutOrder
 		gLayout.Parent = gRow
 
-		for _, tierId in ipairs(GameConfig.GraphicsOrder) do
+		for tIdx, tierId in ipairs(GameConfig.GraphicsOrder) do
 			local tier = GameConfig.GraphicsTiers[tierId]
 			local sel = currentProfile.preferences.graphics == tierId
 			local gb = makeButton(
@@ -969,6 +1009,7 @@ renderSheet = function()
 				10,
 				22
 			)
+			gb.LayoutOrder = tIdx
 			gb.TextSize = 11
 			if sel then
 				gb.TextColor3 = C_INK
@@ -984,12 +1025,15 @@ renderSheet = function()
 		local albl = makeLabel(sheetBody, "AMBIENT AUDIO MIXER", 10, true, C_AMBER, 18)
 		albl.Size = UDim2.new(1, 0, 0, 16)
 		albl.TextXAlignment = Enum.TextXAlignment.Left
+		albl.LayoutOrder = 3
 
-		for _, ch in ipairs(GameConfig.AudioChannels) do
+		for cIdx, ch in ipairs(GameConfig.AudioChannels) do
 			local row = Instance.new("Frame")
+			row.Name = "AudioRow_" .. ch.id
 			row.Size = UDim2.new(1, 0, 0, 34)
 			row.BackgroundTransparency = 1
 			row.Active = false
+			row.LayoutOrder = 3 + cIdx
 			row.ZIndex = 17
 			row.Parent = sheetBody
 
@@ -1062,6 +1106,7 @@ renderSheet = function()
 			22
 		)
 		muteBtn.Size = UDim2.new(1, 0, 0, 38)
+		muteBtn.LayoutOrder = 9
 		if currentProfile.preferences.audioMuted then
 			muteBtn.TextColor3 = C_INK
 		end
@@ -1089,6 +1134,15 @@ end
 
 bindButton("MenuBtn", menuBtn, "HUD", nil, nil, function()
 	clientBus:Fire({ type = "PlayUiTap" })
+	if photoMode then
+		clientBus:Fire({ type = "ExitPhotoMode" })
+		photoMode = false
+		photoBarHidden = false
+		photoBar.Visible = false
+		restoreCatcher.Visible = false
+		biomePill.Visible = true
+		utilityBar.Visible = true
+	end
 	sheetOpen = not sheetOpen
 	sheet.Visible = sheetOpen
 	if sheetOpen then
@@ -1247,6 +1301,7 @@ filterRow.Parent = photoBar
 local fl = Instance.new("UIGridLayout")
 fl.CellSize = UDim2.new(0.235, 0, 0, 28)
 fl.CellPadding = UDim2.fromOffset(5, 0)
+fl.SortOrder = Enum.SortOrder.LayoutOrder
 fl.Parent = filterRow
 
 local filterBtns: { [string]: TextButton } = {}
@@ -1260,8 +1315,9 @@ local function refreshPhotoControls()
 	end
 end
 
-for _, fdef in ipairs(GameConfig.PhotoFilters) do
+for fIdx, fdef in ipairs(GameConfig.PhotoFilters) do
 	local fb = makeButton(filterRow, fdef.label, C_GLASS_ALT, 0.28, 8, 22)
+	fb.LayoutOrder = fIdx
 	fb.TextSize = 11
 	filterBtns[fdef.id] = fb
 	bindButton("Photo_Filter_" .. fdef.id, fb, "Photo", nil, nil, function()
@@ -1470,8 +1526,21 @@ clientBus.Event:Connect(function(msg: any)
 	end
 end)
 
+local function exitPhotoIfActive()
+	if photoMode then
+		clientBus:Fire({ type = "ExitPhotoMode" })
+		photoMode = false
+		photoBarHidden = false
+		photoBar.Visible = false
+		restoreCatcher.Visible = false
+		biomePill.Visible = true
+		utilityBar.Visible = true
+	end
+end
+
 InteractionRegistry.Controls = {
 	OpenSheet = function()
+		exitPhotoIfActive()
 		sheetOpen = true
 		sheet.Visible = true
 		renderSheet()
@@ -1485,6 +1554,7 @@ InteractionRegistry.Controls = {
 		updateContextPill()
 	end,
 	SelectTab = function(tabId: any)
+		exitPhotoIfActive()
 		activeTab = tabId
 		sheetOpen = true
 		sheet.Visible = true
@@ -1492,6 +1562,7 @@ InteractionRegistry.Controls = {
 		updateContextPill()
 	end,
 	SelectJournalTab = function(subId: any)
+		exitPhotoIfActive()
 		activeTab = "Journal"
 		activeJournalTab = subId
 		sheetOpen = true
@@ -1502,11 +1573,7 @@ InteractionRegistry.Controls = {
 	SetTestContext = function(kind: string)
 		sheetOpen = false
 		sheet.Visible = false
-		photoMode = false
-		photoBar.Visible = false
-		restoreCatcher.Visible = false
-		biomePill.Visible = true
-		utilityBar.Visible = true
+		exitPhotoIfActive()
 		if kind == "FishBite" then
 			fishingCtx = "Bite"
 			traversalCtx = "None"
@@ -1531,6 +1598,13 @@ InteractionRegistry.Controls = {
 	end,
 	ExitPhotoMode = function()
 		clientBus:Fire({ type = "ExitPhotoMode" })
+	end,
+	IsPhotoMode = function()
+		return photoMode
+	end,
+	HideToast = function()
+		toastVersion += 1
+		toastFrame.Visible = false
 	end,
 	SetPhotoHidden = function(hidden: boolean)
 		photoBarHidden = hidden
