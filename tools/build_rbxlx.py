@@ -1114,6 +1114,7 @@ def build_string_light_span(
     p0: Tuple[float, float, float],
     p1: Tuple[float, float, float],
     sag: float = 1.4,
+    add_light: bool = True,
 ):
     m = make_model(parent, name)
     pts = []
@@ -1133,7 +1134,7 @@ def build_string_light_span(
         by = _lerp(p0[1], p1[1], t) - sag * 4.0 * t * (1.0 - t) - 0.16
         bz = _lerp(p0[2], p1[2], t)
         bulb, _ = make_part(m, f"FairyBulb_{b_i+1}", (0.34, 0.38, 0.34), cframe_from_euler(bx, by, bz), (255, 206, 132), "Neon", can_collide=False, cast_shadow=False)
-        if b_i == 2:
+        if b_i == 2 and add_light:
             add_point_light(bulb, "LanternGlow", (255, 198, 122), 1.8, 22.0)
 
 
@@ -1171,8 +1172,8 @@ def build_story_props(world_root: ET.Element):
 
     # 1. Wooden Landmark Signposts (9 signposts across trails & all 8 landmarks)
     sign_defs = [
-        ("SouthFork", 10.5, 34.0, 68.5, math.radians(-12), "Solstice Valley Trails\nWest: Golden Cove · East: Pine Camp"),
-        ("Bridge", -10.5, 34.0, 48.0, math.radians(15), "Solstice River Bridge\n34m · Sunset Suspension Span"),
+        ("SouthFork", 9.0, 34.0, 54.5, math.radians(-24), "Solstice Valley Trails\nWest: Golden Cove · East: Pine Camp"),
+        ("Bridge", -9.0, 34.0, 54.5, math.radians(24), "Solstice River Bridge\n34m · Sunset Suspension Span"),
         ("GoldenCove", -96.0, 3.6, 48.0, math.radians(75), "Golden Cove Pier\n4m · Kayak Dock & Coastal Shore"),
         ("Lighthouse", -118.0, 42.0, 152.0, math.radians(35), "Headland Lighthouse\n42m · Basalt Cape Overlook"),
         ("PineCamp", 71.0, 16.0, 104.0, math.radians(-35), "Whispering Pine Camp\n16m · Cozy Meadow & Cabin"),
@@ -1183,6 +1184,33 @@ def build_story_props(world_root: ET.Element):
     ]
     for s_name, sx, sy, sz, syaw, stext in sign_defs:
         build_signpost(sp, f"Signpost_{s_name}", sx, sy, sz, syaw, stext)
+
+    # 1b. Solstice Bridge Overhead Fairy Lights & Terrace Wildflower Planters (visible immediately on join)
+    build_string_light_span(sp, "StringLights_BridgeSouth", (-6.2, 47.0, 34.0), (6.2, 47.0, 34.0), 1.4, add_light=False)
+    build_string_light_span(sp, "StringLights_BridgeNorth", (-6.2, 47.0, -34.0), (6.2, 47.0, -34.0), 1.4, add_light=False)
+
+    planter_coords = [
+        (-7.6, 34.0, 53.8, 0.15),
+        (7.6, 34.0, 53.8, -0.15),
+        (-11.8, 34.0, 61.5, 0.35),
+        (11.8, 34.0, 61.5, -0.35),
+    ]
+    petal_palette = [
+        (238, 128, 152),
+        (246, 196, 92),
+        (250, 236, 212),
+        (168, 156, 224),
+    ]
+    for p_idx, (px, py, pz, pyaw) in enumerate(planter_coords, start=1):
+        pm = make_model(sp, f"TerracePlanter_{p_idx}")
+        make_part(pm, "CedarBox", (2.4, 0.85, 1.3), cframe_from_euler(px, py + 0.42, pz, 0, pyaw, 0), (138, 92, 56), "WoodPlanks")
+        make_part(pm, "SoilBed", (2.1, 0.25, 1.0), cframe_from_euler(px, py + 0.78, pz, 0, pyaw, 0), (86, 66, 48), "Ground", can_collide=False)
+        for f_k, (ox, oz) in enumerate([(-0.62, 0.0), (0.0, 0.12), (0.62, -0.08)]):
+            cy, sy = math.cos(pyaw), math.sin(pyaw)
+            wx = px + ox * cy + oz * sy
+            wz = pz - ox * sy + oz * cy
+            fcol = petal_palette[(p_idx + f_k) % len(petal_palette)]
+            make_part(pm, f"FlowerPetal_{f_k+1}", (0.48, 0.42, 0.48), cframe_from_euler(wx, py + 1.08, wz, 0, pyaw + f_k * 0.7, 0), fcol, "SmoothPlastic", can_collide=False, cast_shadow=False, shape="Wedge")
 
     # 2. Whispering Pine Camp Tea Table & Cozy Picnic Blankets (y = 16.0 meadow)
     b1 = make_model(sp, "CampBlanket_1")

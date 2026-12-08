@@ -62,11 +62,11 @@ end
 local toggleBtn = Instance.new("TextButton")
 toggleBtn.Name = "OwnerTestPill"
 toggleBtn.Position = UDim2.fromOffset(12, 48)
-toggleBtn.Size = UDim2.fromOffset(72, 26)
+toggleBtn.Size = UDim2.fromOffset(78, 26)
 toggleBtn.BackgroundColor3 = Color3.fromRGB(22, 26, 36)
 toggleBtn.BackgroundTransparency = 0.22
 toggleBtn.Font = Enum.Font.GothamSemibold
-toggleBtn.Text = "TEST"
+toggleBtn.Text = "TEST v2"
 toggleBtn.TextSize = 11
 toggleBtn.TextColor3 = Color3.fromRGB(242, 182, 102)
 toggleBtn.AutoButtonColor = true
@@ -576,6 +576,49 @@ local function runFullAudit(): { TestResult }
 		record(true, "Workspace_ProximityPrompts", string.format("%d prompts active & valid", promptCount))
 	elseif promptCount < 25 then
 		record(false, "Workspace_ProximityPrompts", string.format("Expected >=25 prompts, found %d", promptCount))
+	end
+
+	-- 12. Client Module Liveness & Live Button Effect Verification
+	for _, modName in ipairs({ "GlassHUD", "AtmosphereClient", "AmbientAudio", "AmbientLife", "CameraAndPhoto", "TraversalClient", "FishingClient" }) do
+		if InteractionRegistry.ClientModules[modName] == true then
+			record(true, "ClientModule_" .. modName, "Initialized & running")
+		else
+			record(false, "ClientModule_" .. modName, "Did NOT initialize (check output for compile/runtime error)")
+		end
+	end
+
+	controls.SelectTab("Seasons")
+	waitFrames(1)
+	if InteractionRegistry.Handlers["Season_Winter"] then
+		pcall(InteractionRegistry.Handlers["Season_Winter"].fn)
+	end
+	controls.SelectTab("Sky")
+	waitFrames(1)
+	if InteractionRegistry.Handlers["Sky_StarryNight"] then
+		pcall(InteractionRegistry.Handlers["Sky_StarryNight"].fn)
+	end
+	if InteractionRegistry.Handlers["Weather_GentleSnow"] then
+		pcall(InteractionRegistry.Handlers["Weather_GentleSnow"].fn)
+	end
+	controls.SelectTab("Audio")
+	waitFrames(1)
+	if InteractionRegistry.Handlers["Graphics_UltraCinematic"] then
+		pcall(InteractionRegistry.Handlers["Graphics_UltraCinematic"].fn)
+	end
+	waitFrames(3)
+
+	local effectChecks = {
+		{ name = "Effect_Season", got = InteractionRegistry.ClientState.season, want = "Winter" },
+		{ name = "Effect_Atmosphere", got = InteractionRegistry.ClientState.atmosphere, want = "StarryNight" },
+		{ name = "Effect_Weather", got = InteractionRegistry.ClientState.weather, want = "GentleSnow" },
+		{ name = "Effect_Graphics", got = InteractionRegistry.ClientState.graphics, want = "UltraCinematic" },
+	}
+	for _, ec in ipairs(effectChecks) do
+		if ec.got == ec.want then
+			record(true, ec.name, "Applied -> " .. tostring(ec.got))
+		else
+			record(false, ec.name, string.format("Expected %s, got %s", ec.want, tostring(ec.got)))
+		end
 	end
 
 	-- Restore state cleanly

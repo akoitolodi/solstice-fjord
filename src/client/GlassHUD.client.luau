@@ -10,6 +10,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local localPlayer = Players.LocalPlayer
@@ -36,23 +37,25 @@ InteractionRegistry.RegisterClientRemote(fastTravelRemote, "GlassHUD")
 InteractionRegistry.RegisterClientRemote(toastRemote, "GlassHUD")
 
 -- DESIGN.md Warm Storybook Palette (zero pure black, zero pure white)
-local C_CREAM = Color3.fromRGB(250, 244, 232)
-local C_CREAM_SOFT = Color3.fromRGB(242, 233, 216)
-local C_CARD = Color3.fromRGB(253, 249, 241)
-local C_BORDER = Color3.fromRGB(214, 195, 168)
-local C_AMBER = Color3.fromRGB(238, 166, 86)
-local C_CORAL = Color3.fromRGB(228, 126, 102)
-local C_SAGE = Color3.fromRGB(134, 174, 142)
-local C_TEAL = Color3.fromRGB(98, 162, 164)
-local C_MINT = Color3.fromRGB(122, 192, 156)
-local C_INK = Color3.fromRGB(66, 48, 38)
-local C_MUTED = Color3.fromRGB(130, 108, 92)
-local C_CREAM_TEXT = Color3.fromRGB(252, 247, 238)
-local C_SHADOW = Color3.fromRGB(78, 56, 40)
-local C_WARM_WHITE = Color3.fromRGB(252, 246, 234)
-local C_TRAVEL_VEIL = Color3.fromRGB(58, 44, 34)
-local C_GRAD_TOP = Color3.fromRGB(252, 250, 245)
-local C_GRAD_BOT = Color3.fromRGB(238, 229, 214)
+local PALETTE = {
+	CREAM = Color3.fromRGB(250, 244, 232),
+	CREAM_SOFT = Color3.fromRGB(242, 233, 216),
+	CARD = Color3.fromRGB(253, 249, 241),
+	BORDER = Color3.fromRGB(214, 195, 168),
+	AMBER = Color3.fromRGB(238, 166, 86),
+	CORAL = Color3.fromRGB(228, 126, 102),
+	SAGE = Color3.fromRGB(134, 174, 142),
+	TEAL = Color3.fromRGB(98, 162, 164),
+	MINT = Color3.fromRGB(122, 192, 156),
+	INK = Color3.fromRGB(66, 48, 38),
+	MUTED = Color3.fromRGB(130, 108, 92),
+	CREAM_TEXT = Color3.fromRGB(252, 247, 238),
+	SHADOW = Color3.fromRGB(78, 56, 40),
+	WARM_WHITE = Color3.fromRGB(252, 246, 234),
+	TRAVEL_VEIL = Color3.fromRGB(58, 44, 34),
+	GRAD_TOP = Color3.fromRGB(252, 250, 245),
+	GRAD_BOT = Color3.fromRGB(238, 229, 214),
+}
 
 local currentProfile = {
 	discoveries = {} :: { [string]: boolean },
@@ -118,7 +121,7 @@ end
 
 local function addStroke(inst: Instance, trans: number?, col: Color3?, thickness: number?)
 	local s = Instance.new("UIStroke")
-	s.Color = col or C_BORDER
+	s.Color = col or PALETTE.BORDER
 	s.Transparency = trans or 0.34
 	s.Thickness = thickness or 1.2
 	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -128,7 +131,7 @@ end
 
 local function addWarmGradient(inst: Instance, topCol: Color3?, botCol: Color3?)
 	local g = Instance.new("UIGradient")
-	g.Color = ColorSequence.new(topCol or C_GRAD_TOP, botCol or C_GRAD_BOT)
+	g.Color = ColorSequence.new(topCol or PALETTE.GRAD_TOP, botCol or PALETTE.GRAD_BOT)
 	g.Rotation = 90
 	g.Parent = inst
 	return g
@@ -145,7 +148,7 @@ local function attachSiblingShadow(
 	local sh = Instance.new("Frame")
 	sh.Name = target.Name .. "_Shadow"
 	sh.AnchorPoint = target.AnchorPoint
-	sh.BackgroundColor3 = C_SHADOW
+	sh.BackgroundColor3 = PALETTE.SHADOW
 	sh.BackgroundTransparency = trans
 	sh.BorderSizePixel = 0
 	sh.Active = false
@@ -190,18 +193,30 @@ local function attachButtonMotion(btn: TextButton)
 	end
 
 	btn.MouseEnter:Connect(function()
+		if UserInputService.TouchEnabled then
+			return
+		end
 		isHovering = true
 		tweenScale(1.04, 0.14)
 	end)
 	btn.MouseLeave:Connect(function()
+		if UserInputService.TouchEnabled then
+			isHovering = false
+			return
+		end
 		isHovering = false
 		tweenScale(1.0, 0.16)
 	end)
 	btn.MouseButton1Down:Connect(function()
-		tweenScale(0.96, 0.10)
+		tweenScale(0.96, 0.09)
 	end)
 	btn.MouseButton1Up:Connect(function()
-		tweenScale(if isHovering then 1.04 else 1.0, 0.14)
+		tweenScale(if isHovering and not UserInputService.TouchEnabled then 1.04 else 1.0, 0.14)
+	end)
+	btn.InputEnded:Connect(function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			tweenScale(if isHovering and not UserInputService.TouchEnabled then 1.04 else 1.0, 0.14)
+		end
 	end)
 end
 
@@ -219,7 +234,7 @@ local function makeLabel(
 	applyNunito(lbl, if bold then Enum.FontWeight.Bold else Enum.FontWeight.Medium)
 	lbl.Text = text
 	lbl.TextSize = sizePx
-	lbl.TextColor3 = color or C_INK
+	lbl.TextColor3 = color or PALETTE.INK
 	lbl.ZIndex = z or 4
 	lbl.Parent = parent
 	return lbl
@@ -245,10 +260,10 @@ local function makeButton(
 	applyNunito(btn, Enum.FontWeight.Bold)
 	btn.Text = text
 	btn.TextSize = 13
-	btn.TextColor3 = C_INK
+	btn.TextColor3 = PALETTE.INK
 	btn.ZIndex = z or 10
 	addCorner(btn, rad)
-	addStroke(btn, 0.36, C_BORDER, 1.0)
+	addStroke(btn, 0.36, PALETTE.BORDER, 1.0)
 	addWarmGradient(btn)
 	attachButtonMotion(btn)
 	btn.Parent = parent
@@ -285,7 +300,7 @@ arrivalGui.Parent = playerGui
 local veil = Instance.new("Frame")
 veil.Name = "TransitionVeil"
 veil.Size = UDim2.fromScale(1, 1)
-veil.BackgroundColor3 = C_WARM_WHITE
+veil.BackgroundColor3 = PALETTE.WARM_WHITE
 veil.BackgroundTransparency = 0
 veil.Active = false
 veil.ZIndex = 10
@@ -296,26 +311,26 @@ welcomeBox.Name = "WelcomeBox"
 welcomeBox.AnchorPoint = Vector2.new(0.5, 0.5)
 welcomeBox.Position = UDim2.fromScale(0.5, 0.5)
 welcomeBox.Size = UDim2.fromOffset(304, 128)
-welcomeBox.BackgroundColor3 = C_CREAM
+welcomeBox.BackgroundColor3 = PALETTE.CREAM
 welcomeBox.BackgroundTransparency = 0.04
 welcomeBox.Active = false
 welcomeBox.ZIndex = 12
 addCorner(welcomeBox, 18)
-addStroke(welcomeBox, 0.25, C_AMBER, 1.5)
+addStroke(welcomeBox, 0.25, PALETTE.AMBER, 1.5)
 addWarmGradient(welcomeBox)
 welcomeBox.Parent = veil
 local welcomeShadow = attachSiblingShadow(veil, welcomeBox, 20, 10, 4, 0.85)
 
-local welcomeSparkle = IconCatalog.AttachIcon(welcomeBox, "Sparkle", 16, C_AMBER, 13, Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0, 18))
-local wTitle = makeLabel(welcomeBox, "Solstice Fjord", 22, true, C_INK, 13)
+local welcomeSparkle = IconCatalog.AttachIcon(welcomeBox, "Sparkle", 16, PALETTE.AMBER, 13, Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0, 18))
+local wTitle = makeLabel(welcomeBox, "Solstice Fjord", 22, true, PALETTE.INK, 13)
 wTitle.Size = UDim2.new(1, -24, 0, 28)
 wTitle.Position = UDim2.fromOffset(12, 30)
 
-local wSub = makeLabel(welcomeBox, "Coastal Bay · River Bridge · Four Seasons", 12, false, C_CORAL, 13)
+local wSub = makeLabel(welcomeBox, "Coastal Bay · River Bridge · Four Seasons", 12, false, PALETTE.CORAL, 13)
 wSub.Size = UDim2.new(1, -24, 0, 18)
 wSub.Position = UDim2.fromOffset(12, 62)
 
-local wStatus = makeLabel(welcomeBox, "Preparing scenic valley...", 11, false, C_MUTED, 13)
+local wStatus = makeLabel(welcomeBox, "Preparing scenic valley...", 11, false, PALETTE.MUTED, 13)
 wStatus.Size = UDim2.new(1, -24, 0, 16)
 wStatus.Position = UDim2.fromOffset(12, 88)
 
@@ -324,7 +339,7 @@ task.spawn(function()
 	while Workspace:GetAttribute("WorldReady") ~= true and os.clock() - started < 6.0 do
 		task.wait(0.15)
 	end
-	wStatus.Text = "Welcome to the bridge overlook"
+	wStatus.Text = "Welcome to the bridge overlook · v2.2"
 	task.wait(0.25)
 	clientBus:Fire({ type = "StartArrivalGlide" })
 	TweenService:Create(welcomeShadow, TweenInfo.new(0.55, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
@@ -374,12 +389,12 @@ biomePill.Name = "BiomePill"
 biomePill.AnchorPoint = Vector2.new(0, 0)
 biomePill.Position = UDim2.fromOffset(12, 8)
 biomePill.Size = UDim2.new(1, -168, 0, 36)
-biomePill.BackgroundColor3 = C_CREAM
+biomePill.BackgroundColor3 = PALETTE.CREAM
 biomePill.BackgroundTransparency = 0.10
 biomePill.Active = false
 biomePill.ZIndex = 3
 addCorner(biomePill, 999)
-local biomeStroke = addStroke(biomePill, 0.28, C_BORDER, 1.3)
+local biomeStroke = addStroke(biomePill, 0.28, PALETTE.BORDER, 1.3)
 addWarmGradient(biomePill)
 local biomeSizeConstraint = Instance.new("UISizeConstraint")
 biomeSizeConstraint.MinSize = Vector2.new(124, 36)
@@ -388,9 +403,9 @@ biomeSizeConstraint.Parent = biomePill
 biomePill.Parent = hudGui
 attachSiblingShadow(hudGui, biomePill, 999, 6, 3, 0.84)
 
-IconCatalog.AttachIcon(biomePill, "LocationPin", 14, C_CORAL, 4, Vector2.new(0, 0.5), UDim2.new(0, 11, 0.5, 0))
+IconCatalog.AttachIcon(biomePill, "LocationPin", 14, PALETTE.CORAL, 4, Vector2.new(0, 0.5), UDim2.new(0, 11, 0.5, 0))
 
-local biomeText = makeLabel(biomePill, "Solstice River Bridge · 34m · Summer", 12, true, C_INK, 4)
+local biomeText = makeLabel(biomePill, "Solstice River Bridge · 34m · Summer", 12, true, PALETTE.INK, 4)
 biomeText.Size = UDim2.new(1, -38, 1, 0)
 biomeText.Position = UDim2.fromOffset(29, 0)
 biomeText.TextXAlignment = Enum.TextXAlignment.Left
@@ -402,13 +417,13 @@ toastFrame.Name = "ToastBanner"
 toastFrame.AnchorPoint = Vector2.new(0.5, 0)
 toastFrame.Position = UDim2.new(0.5, 0, 0, 54)
 toastFrame.Size = UDim2.fromOffset(294, 56)
-toastFrame.BackgroundColor3 = C_CREAM
+toastFrame.BackgroundColor3 = PALETTE.CREAM
 toastFrame.BackgroundTransparency = 0.05
 toastFrame.Active = false
 toastFrame.Visible = false
 toastFrame.ZIndex = 12
 addCorner(toastFrame, 18)
-addStroke(toastFrame, 0.20, C_AMBER, 1.5)
+addStroke(toastFrame, 0.20, PALETTE.AMBER, 1.5)
 addWarmGradient(toastFrame)
 toastFrame.Parent = hudGui
 local toastShadow = attachSiblingShadow(hudGui, toastFrame, 20, 8, 4, 0.84)
@@ -417,22 +432,22 @@ local toastAccent = Instance.new("Frame")
 toastAccent.Size = UDim2.fromOffset(4, 32)
 toastAccent.AnchorPoint = Vector2.new(0, 0.5)
 toastAccent.Position = UDim2.new(0, 10, 0.5, 0)
-toastAccent.BackgroundColor3 = C_AMBER
+toastAccent.BackgroundColor3 = PALETTE.AMBER
 toastAccent.BorderSizePixel = 0
 toastAccent.Active = false
 toastAccent.ZIndex = 13
 addCorner(toastAccent, 99)
 toastAccent.Parent = toastFrame
 
-IconCatalog.AttachIcon(toastFrame, "Sparkle", 16, C_CORAL, 13, Vector2.new(0, 0.5), UDim2.new(0, 22, 0.5, 0))
+IconCatalog.AttachIcon(toastFrame, "Sparkle", 16, PALETTE.CORAL, 13, Vector2.new(0, 0.5), UDim2.new(0, 22, 0.5, 0))
 
-local toastTitle = makeLabel(toastFrame, "Viewpoint Discovered", 13, true, C_CORAL, 13)
+local toastTitle = makeLabel(toastFrame, "Viewpoint Discovered", 13, true, PALETTE.CORAL, 13)
 toastTitle.Size = UDim2.new(1, -54, 0, 18)
 toastTitle.Position = UDim2.fromOffset(44, 9)
 toastTitle.TextXAlignment = Enum.TextXAlignment.Left
 toastTitle.TextTruncate = Enum.TextTruncate.AtEnd
 
-local toastSub = makeLabel(toastFrame, "Solstice River Bridge · 34m", 11, false, C_INK, 13)
+local toastSub = makeLabel(toastFrame, "Solstice River Bridge · 34m", 11, false, PALETTE.INK, 13)
 toastSub.Size = UDim2.new(1, -54, 0, 16)
 toastSub.Position = UDim2.fromOffset(44, 29)
 toastSub.TextXAlignment = Enum.TextXAlignment.Left
@@ -500,23 +515,23 @@ uLayout.SortOrder = Enum.SortOrder.LayoutOrder
 uLayout.Parent = utilityBar
 
 -- 1) Photo Mode Circular Icon Button
-local photoQuickBtn = makeButton(utilityBar, "", C_CARD, 0.06, 999, 6)
+local photoQuickBtn = makeButton(utilityBar, "", PALETTE.CARD, 0.06, 999, 6)
 photoQuickBtn.Size = UDim2.fromOffset(40, 40)
 photoQuickBtn.LayoutOrder = 1
-IconCatalog.AttachIcon(photoQuickBtn, "Camera", 19, C_INK, 7)
+IconCatalog.AttachIcon(photoQuickBtn, "Camera", 19, PALETTE.INK, 7)
 
 -- 2) POV Switcher Circular Pill Button ("3P" / "1P")
-local povBtn = makeButton(utilityBar, "3P", C_CARD, 0.06, 999, 6)
+local povBtn = makeButton(utilityBar, "3P", PALETTE.CARD, 0.06, 999, 6)
 povBtn.Size = UDim2.fromOffset(40, 40)
 povBtn.TextSize = 12
-povBtn.TextColor3 = C_INK
+povBtn.TextColor3 = PALETTE.INK
 povBtn.LayoutOrder = 2
 
 -- 3) Unified World Menu Circular Icon Button
-local menuBtn = makeButton(utilityBar, "", C_CARD, 0.06, 999, 6)
+local menuBtn = makeButton(utilityBar, "", PALETTE.CARD, 0.06, 999, 6)
 menuBtn.Size = UDim2.fromOffset(40, 40)
 menuBtn.LayoutOrder = 3
-IconCatalog.AttachIcon(menuBtn, "Menu", 18, C_INK, 7)
+IconCatalog.AttachIcon(menuBtn, "Menu", 18, PALETTE.INK, 7)
 
 -- =====================================================================
 -- 4. Warm Storybook Bottom Sheet (Seasons, Sky, Travel, Finds, Audio)
@@ -526,13 +541,13 @@ sheet.Name = "UnifiedGlassSheet"
 sheet.AnchorPoint = Vector2.new(0.5, 1)
 sheet.Position = UDim2.new(0.5, 0, 1, -14)
 sheet.Size = UDim2.fromOffset(392, 304)
-sheet.BackgroundColor3 = C_CREAM
+sheet.BackgroundColor3 = PALETTE.CREAM
 sheet.BackgroundTransparency = 0.04
 sheet.Active = true
 sheet.Visible = false
 sheet.ZIndex = 15
 addCorner(sheet, 24)
-addStroke(sheet, 0.24, C_BORDER, 1.5)
+addStroke(sheet, 0.24, PALETTE.BORDER, 1.5)
 addWarmGradient(sheet)
 sheet.Parent = hudGui
 attachSiblingShadow(hudGui, sheet, 26, 12, 5, 0.84)
@@ -583,12 +598,12 @@ local tabBar = Instance.new("Frame")
 tabBar.Name = "TabBar"
 tabBar.Position = UDim2.fromOffset(12, 10)
 tabBar.Size = UDim2.new(1, -60, 0, 44)
-tabBar.BackgroundColor3 = C_CREAM_SOFT
+tabBar.BackgroundColor3 = PALETTE.CREAM_SOFT
 tabBar.BackgroundTransparency = 0.06
 tabBar.Active = false
 tabBar.ZIndex = 16
 addCorner(tabBar, 14)
-addStroke(tabBar, 0.35, C_BORDER, 1.0)
+addStroke(tabBar, 0.35, PALETTE.BORDER, 1.0)
 tabBar.Parent = sheet
 
 local tabPad = Instance.new("UIPadding")
@@ -606,10 +621,10 @@ tabGrid.HorizontalAlignment = Enum.HorizontalAlignment.Center
 tabGrid.SortOrder = Enum.SortOrder.LayoutOrder
 tabGrid.Parent = tabBar
 
-local closeSheetBtn = makeButton(sheet, "", C_CREAM_SOFT, 0.06, 999, 18)
+local closeSheetBtn = makeButton(sheet, "", PALETTE.CREAM_SOFT, 0.06, 999, 18)
 closeSheetBtn.Size = UDim2.fromOffset(36, 36)
 closeSheetBtn.Position = UDim2.new(1, -44, 0, 14)
-IconCatalog.AttachIcon(closeSheetBtn, "Close", 14, C_INK, 19)
+IconCatalog.AttachIcon(closeSheetBtn, "Close", 14, PALETTE.INK, 19)
 
 -- Scrolling Body (`ZIndex = 16`, buttons inside use `ZIndex >= 20` so mobile touches NEVER drop)
 local sheetBody = Instance.new("ScrollingFrame")
@@ -619,7 +634,7 @@ sheetBody.Size = UDim2.new(1, -24, 1, -70)
 sheetBody.BackgroundTransparency = 1
 sheetBody.BorderSizePixel = 0
 sheetBody.ScrollBarThickness = 3
-sheetBody.ScrollBarImageColor3 = C_MUTED
+sheetBody.ScrollBarImageColor3 = PALETTE.MUTED
 sheetBody.ScrollingEnabled = true
 sheetBody.CanvasSize = UDim2.fromOffset(0, 0)
 sheetBody.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -659,15 +674,15 @@ local sheetAnimVer = 0
 local function refreshTabStyles()
 	for id, b in pairs(tabButtons) do
 		local active = (activeTab == id)
-		b.BackgroundColor3 = if active then C_AMBER else C_CARD
+		b.BackgroundColor3 = if active then PALETTE.AMBER else PALETTE.CARD
 		b.BackgroundTransparency = if active then 0.04 else 0.72
 		local lbl = tabLabels[id]
 		if lbl then
-			lbl.TextColor3 = if active then C_CREAM_TEXT else C_INK
+			lbl.TextColor3 = if active then PALETTE.CREAM_TEXT else PALETTE.INK
 		end
 		local ic = tabIconColors[id]
 		if ic and ic.frame then
-			local targetCol = if active then C_CREAM_TEXT else C_MUTED
+			local targetCol = if active then PALETTE.CREAM_TEXT else PALETTE.MUTED
 			if ic.frame:IsA("ImageLabel") then
 				ic.frame.ImageColor3 = targetCol
 			else
@@ -681,7 +696,7 @@ local function refreshTabStyles()
 			end
 		end
 	end
-	menuBtn.BackgroundColor3 = if sheetOpen then C_AMBER else C_CARD
+	menuBtn.BackgroundColor3 = if sheetOpen then PALETTE.AMBER else PALETTE.CARD
 	menuBtn.BackgroundTransparency = if sheetOpen then 0.04 else 0.06
 end
 
@@ -758,7 +773,7 @@ local function doFastTravel(landmarkId: string)
 	end
 	clientBus:Fire({ type = "FastTravelStart" })
 
-	veil.BackgroundColor3 = C_TRAVEL_VEIL
+	veil.BackgroundColor3 = PALETTE.TRAVEL_VEIL
 	veil.BackgroundTransparency = 1
 	veil.Visible = true
 	welcomeBox.Visible = false
@@ -839,7 +854,7 @@ renderSheet = function()
 		list.SortOrder = Enum.SortOrder.LayoutOrder
 		list.Parent = sheetBody
 
-		local hdr = makeLabel(sheetBody, "Choose your valley season anytime — foliage, terrain, waters & breeze shift gently.", 12, false, C_MUTED, 18)
+		local hdr = makeLabel(sheetBody, "Choose your valley season anytime — foliage, terrain, waters & breeze shift gently.", 12, false, PALETTE.MUTED, 18)
 		hdr.Size = UDim2.new(1, 0, 0, 32)
 		hdr.TextWrapped = true
 		hdr.TextXAlignment = Enum.TextXAlignment.Left
@@ -864,27 +879,27 @@ renderSheet = function()
 			local btn = makeButton(
 				sGrid,
 				"      " .. sdef.label,
-				if sel then C_AMBER else C_CARD,
+				if sel then PALETTE.AMBER else PALETTE.CARD,
 				if sel then 0.04 else 0.08,
 				14,
 				20
 			)
 			btn.LayoutOrder = sIdx
 			btn.TextSize = 13
-			btn.TextColor3 = if sel then C_CREAM_TEXT else C_INK
+			btn.TextColor3 = if sel then PALETTE.CREAM_TEXT else PALETTE.INK
 
 			local swatch = Instance.new("Frame")
 			swatch.Size = UDim2.fromOffset(22, 22)
 			swatch.AnchorPoint = Vector2.new(0, 0.5)
 			swatch.Position = UDim2.new(0, 8, 0.5, 0)
-			swatch.BackgroundColor3 = if sel then C_CREAM else sdef.accent
+			swatch.BackgroundColor3 = if sel then PALETTE.CREAM else sdef.accent
 			swatch.BackgroundTransparency = 0.12
 			swatch.BorderSizePixel = 0
 			swatch.Active = false
 			swatch.ZIndex = 21
 			addCorner(swatch, 99)
 			swatch.Parent = btn
-			IconCatalog.AttachIcon(swatch, seasonIconMap[sid] or "SeasonSummer", 13, if sel then C_AMBER else C_INK, 22)
+			IconCatalog.AttachIcon(swatch, seasonIconMap[sid] or "SeasonSummer", 13, if sel then PALETTE.AMBER else PALETTE.INK, 22)
 
 			bindButton("Season_" .. sid, btn, "Sheet", "Seasons", nil, function()
 				clientBus:Fire({ type = "PlayUiTap" })
@@ -899,15 +914,15 @@ renderSheet = function()
 		local autoBtn = makeButton(
 			sheetBody,
 			if autoSel then "    Auto Cycle: All 4 Seasons Active (Tap to Pause)" else "    Enable Auto Four-Season Cycle (~3 min loop)",
-			if autoSel then C_MINT else C_CARD,
+			if autoSel then PALETTE.MINT else PALETTE.CARD,
 			if autoSel then 0.08 else 0.08,
 			14,
 			20
 		)
 		autoBtn.Size = UDim2.new(1, 0, 0, 42)
 		autoBtn.LayoutOrder = 3
-		autoBtn.TextColor3 = C_INK
-		IconCatalog.AttachIcon(autoBtn, "SeasonAuto", 16, if autoSel then C_INK else C_TEAL, 21, Vector2.new(0, 0.5), UDim2.new(0, 12, 0.5, 0))
+		autoBtn.TextColor3 = PALETTE.INK
+		IconCatalog.AttachIcon(autoBtn, "SeasonAuto", 16, if autoSel then PALETTE.INK else PALETTE.TEAL, 21, Vector2.new(0, 0.5), UDim2.new(0, 12, 0.5, 0))
 		bindButton("Season_Auto", autoBtn, "Sheet", "Seasons", nil, function()
 			clientBus:Fire({ type = "PlayUiTap" })
 			local nextS = if autoSel then "Summer" else "Auto"
@@ -922,7 +937,7 @@ renderSheet = function()
 		list.SortOrder = Enum.SortOrder.LayoutOrder
 		list.Parent = sheetBody
 
-		local l1 = makeLabel(sheetBody, "TIME OF DAY & SKY MOOD", 11, true, C_CORAL, 18)
+		local l1 = makeLabel(sheetBody, "TIME OF DAY & SKY MOOD", 11, true, PALETTE.CORAL, 18)
 		l1.Size = UDim2.new(1, 0, 0, 16)
 		l1.TextXAlignment = Enum.TextXAlignment.Left
 		l1.LayoutOrder = 1
@@ -946,13 +961,13 @@ renderSheet = function()
 			local b = makeButton(
 				skyGrid,
 				pdef.label,
-				if sel then C_AMBER else C_CARD,
+				if sel then PALETTE.AMBER else PALETTE.CARD,
 				if sel then 0.04 else 0.08,
 				14,
 				20
 			)
 			b.LayoutOrder = pIdx
-			b.TextColor3 = if sel then C_CREAM_TEXT else C_INK
+			b.TextColor3 = if sel then PALETTE.CREAM_TEXT else PALETTE.INK
 			bindButton("Sky_" .. pid, b, "Sheet", "Sky", nil, function()
 				clientBus:Fire({ type = "PlayUiTap" })
 				updatePref({ atmosphere = pid })
@@ -961,7 +976,7 @@ renderSheet = function()
 			end)
 		end
 
-		local l2 = makeLabel(sheetBody, "WEATHER OVERLAY (Peaks snow naturally)", 11, true, C_TEAL, 18)
+		local l2 = makeLabel(sheetBody, "WEATHER OVERLAY (Peaks snow naturally)", 11, true, PALETTE.TEAL, 18)
 		l2.Size = UDim2.new(1, 0, 0, 16)
 		l2.TextXAlignment = Enum.TextXAlignment.Left
 		l2.LayoutOrder = 3
@@ -984,14 +999,14 @@ renderSheet = function()
 			local wb = makeButton(
 				wRow,
 				GameConfig.WeatherLabels[wid],
-				if sel then C_SAGE else C_CARD,
+				if sel then PALETTE.SAGE else PALETTE.CARD,
 				if sel then 0.08 else 0.08,
 				14,
 				20
 			)
 			wb.LayoutOrder = wIdx
 			wb.TextSize = 12
-			wb.TextColor3 = if sel then C_CREAM_TEXT else C_INK
+			wb.TextColor3 = if sel then PALETTE.CREAM_TEXT else PALETTE.INK
 			bindButton("Weather_" .. wid, wb, "Sheet", "Sky", nil, function()
 				clientBus:Fire({ type = "PlayUiTap" })
 				updatePref({ weather = wid })
@@ -1008,7 +1023,7 @@ renderSheet = function()
 		local char = localPlayer.Character
 		local root = if char then char:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 
-		local hdr = makeLabel(sheetBody, "Tap Visit on any scenic overlook to travel peacefully.", 12, false, C_MUTED, 18)
+		local hdr = makeLabel(sheetBody, "Tap Visit on any scenic overlook to travel peacefully.", 12, false, PALETTE.MUTED, 18)
 		hdr.Size = UDim2.new(1, 0, 0, 18)
 		hdr.TextXAlignment = Enum.TextXAlignment.Left
 		hdr.LayoutOrder = 1
@@ -1020,13 +1035,13 @@ renderSheet = function()
 			local card = Instance.new("Frame")
 			card.Name = "TravelCard_" .. lm.id
 			card.Size = UDim2.new(1, 0, 0, 64)
-			card.BackgroundColor3 = C_CARD
+			card.BackgroundColor3 = PALETTE.CARD
 			card.BackgroundTransparency = 0.04
 			card.Active = false
 			card.LayoutOrder = lmIdx + 1
 			card.ZIndex = 17
 			addCorner(card, 16)
-			addStroke(card, if found then 0.22 else 0.42, if found then C_AMBER else C_BORDER, 1.2)
+			addStroke(card, if found then 0.22 else 0.42, if found then PALETTE.AMBER else PALETTE.BORDER, 1.2)
 			addWarmGradient(card)
 			card.Parent = sheetBody
 
@@ -1034,16 +1049,16 @@ renderSheet = function()
 			accentDot.Size = UDim2.fromOffset(28, 28)
 			accentDot.AnchorPoint = Vector2.new(0, 0.5)
 			accentDot.Position = UDim2.new(0, 10, 0.5, 0)
-			accentDot.BackgroundColor3 = if found then C_AMBER else C_CREAM_SOFT
+			accentDot.BackgroundColor3 = if found then PALETTE.AMBER else PALETTE.CREAM_SOFT
 			accentDot.BackgroundTransparency = 0.14
 			accentDot.BorderSizePixel = 0
 			accentDot.Active = false
 			accentDot.ZIndex = 18
 			addCorner(accentDot, 99)
 			accentDot.Parent = card
-			IconCatalog.AttachIcon(accentDot, "Viewpoint", 15, if found then C_CREAM_TEXT else C_MUTED, 19)
+			IconCatalog.AttachIcon(accentDot, "Viewpoint", 15, if found then PALETTE.CREAM_TEXT else PALETTE.MUTED, 19)
 
-			local nameL = makeLabel(card, lm.name, 14, true, if found then C_CORAL else C_INK, 18)
+			local nameL = makeLabel(card, lm.name, 14, true, if found then PALETTE.CORAL else PALETTE.INK, 18)
 			nameL.Size = UDim2.new(1, -124, 0, 20)
 			nameL.Position = UDim2.fromOffset(46, 10)
 			nameL.TextXAlignment = Enum.TextXAlignment.Left
@@ -1054,7 +1069,7 @@ renderSheet = function()
 				string.format("%s · %dm elev · %dm away", lm.biomeTag, lm.elevationMeters, distM),
 				11,
 				false,
-				C_MUTED,
+				PALETTE.MUTED,
 				18
 			)
 			subL.Size = UDim2.new(1, -124, 0, 16)
@@ -1062,10 +1077,10 @@ renderSheet = function()
 			subL.TextXAlignment = Enum.TextXAlignment.Left
 			subL.TextTruncate = Enum.TextTruncate.AtEnd
 
-			local goBtn = makeButton(card, "Visit", if found then C_AMBER else C_TEAL, 0.04, 14, 22)
+			local goBtn = makeButton(card, "Visit", if found then PALETTE.AMBER else PALETTE.TEAL, 0.04, 14, 22)
 			goBtn.Size = UDim2.fromOffset(68, 38)
 			goBtn.Position = UDim2.new(1, -76, 0.5, -19)
-			goBtn.TextColor3 = C_CREAM_TEXT
+			goBtn.TextColor3 = PALETTE.CREAM_TEXT
 			bindButton("Travel_Visit_" .. lm.id, goBtn, "Sheet", "Travel", nil, function()
 				clientBus:Fire({ type = "PlayUiTap" })
 				doFastTravel(lm.id)
@@ -1103,14 +1118,14 @@ renderSheet = function()
 		local t1 = makeButton(
 			tabRow,
 			string.format("    Viewpoints (%d/8)", discCount),
-			if activeJournalTab == "Viewpoints" then C_AMBER else C_CARD,
+			if activeJournalTab == "Viewpoints" then PALETTE.AMBER else PALETTE.CARD,
 			0.06,
 			14,
 			22
 		)
 		t1.LayoutOrder = 1
-		t1.TextColor3 = if activeJournalTab == "Viewpoints" then C_CREAM_TEXT else C_INK
-		IconCatalog.AttachIcon(t1, "Viewpoint", 14, if activeJournalTab == "Viewpoints" then C_CREAM_TEXT else C_CORAL, 23, Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0))
+		t1.TextColor3 = if activeJournalTab == "Viewpoints" then PALETTE.CREAM_TEXT else PALETTE.INK
+		IconCatalog.AttachIcon(t1, "Viewpoint", 14, if activeJournalTab == "Viewpoints" then PALETTE.CREAM_TEXT else PALETTE.CORAL, 23, Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0))
 		bindButton("Journal_Viewpoints", t1, "Sheet", "Journal", nil, function()
 			clientBus:Fire({ type = "PlayUiTap" })
 			activeJournalTab = "Viewpoints"
@@ -1120,14 +1135,14 @@ renderSheet = function()
 		local t2 = makeButton(
 			tabRow,
 			string.format("    Fish Log (%d/12)", speciesCount),
-			if activeJournalTab == "Fish" then C_MINT else C_CARD,
+			if activeJournalTab == "Fish" then PALETTE.MINT else PALETTE.CARD,
 			0.06,
 			14,
 			22
 		)
 		t2.LayoutOrder = 2
-		t2.TextColor3 = C_INK
-		IconCatalog.AttachIcon(t2, "Fish", 14, if activeJournalTab == "Fish" then C_INK else C_TEAL, 23, Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0))
+		t2.TextColor3 = PALETTE.INK
+		IconCatalog.AttachIcon(t2, "Fish", 14, if activeJournalTab == "Fish" then PALETTE.INK else PALETTE.TEAL, 23, Vector2.new(0, 0.5), UDim2.new(0, 10, 0.5, 0))
 		bindButton("Journal_Fish", t2, "Sheet", "Journal", nil, function()
 			clientBus:Fire({ type = "PlayUiTap" })
 			activeJournalTab = "Fish"
@@ -1140,20 +1155,20 @@ renderSheet = function()
 				local card = Instance.new("Frame")
 				card.Name = "ViewpointCard_" .. lm.id
 				card.Size = UDim2.new(1, 0, 0, 68)
-				card.BackgroundColor3 = if found then C_CARD else C_CREAM_SOFT
+				card.BackgroundColor3 = if found then PALETTE.CARD else PALETTE.CREAM_SOFT
 				card.BackgroundTransparency = if found then 0.04 else 0.16
 				card.Active = false
 				card.LayoutOrder = vIdx + 1
 				card.ZIndex = 17
 				addCorner(card, 16)
-				addStroke(card, if found then 0.24 else 0.44, if found then C_AMBER else C_BORDER, 1.1)
+				addStroke(card, if found then 0.24 else 0.44, if found then PALETTE.AMBER else PALETTE.BORDER, 1.1)
 				card.Parent = sheetBody
 
 				local strip = Instance.new("Frame")
 				strip.Size = UDim2.fromOffset(4, 38)
 				strip.AnchorPoint = Vector2.new(0, 0.5)
 				strip.Position = UDim2.new(0, 10, 0.5, 0)
-				strip.BackgroundColor3 = if found then C_AMBER else C_BORDER
+				strip.BackgroundColor3 = if found then PALETTE.AMBER else PALETTE.BORDER
 				strip.BorderSizePixel = 0
 				strip.Active = false
 				strip.ZIndex = 18
@@ -1165,7 +1180,7 @@ renderSheet = function()
 					(if found then lm.name else "Undiscovered Viewpoint") .. " · " .. tostring(lm.elevationMeters) .. "m",
 					13,
 					true,
-					if found then C_CORAL else C_INK,
+					if found then PALETTE.CORAL else PALETTE.INK,
 					18
 				)
 				n.Size = UDim2.new(1, -90, 0, 18)
@@ -1178,7 +1193,7 @@ renderSheet = function()
 					if found then lm.description else "Wander the valley trails or tap Go to explore.",
 					11,
 					false,
-					C_MUTED,
+					PALETTE.MUTED,
 					18
 				)
 				desc.Size = UDim2.new(1, -90, 0, 34)
@@ -1187,10 +1202,10 @@ renderSheet = function()
 				desc.TextXAlignment = Enum.TextXAlignment.Left
 				desc.TextYAlignment = Enum.TextYAlignment.Top
 
-				local go = makeButton(card, "Go", C_CREAM_SOFT, 0.04, 14, 22)
+				local go = makeButton(card, "Go", PALETTE.CREAM_SOFT, 0.04, 14, 22)
 				go.Size = UDim2.fromOffset(56, 36)
 				go.Position = UDim2.new(1, -66, 0.5, -18)
-				go.TextColor3 = C_INK
+				go.TextColor3 = PALETTE.INK
 				bindButton("Viewpoint_Go_" .. lm.id, go, "Sheet", "Journal", "Viewpoints", function()
 					clientBus:Fire({ type = "PlayUiTap" })
 					doFastTravel(lm.id)
@@ -1202,38 +1217,38 @@ renderSheet = function()
 				local card = Instance.new("Frame")
 				card.Name = "FishCard_" .. f.id
 				card.Size = UDim2.new(1, 0, 0, 62)
-				card.BackgroundColor3 = if rec then C_CARD else C_CREAM_SOFT
+				card.BackgroundColor3 = if rec then PALETTE.CARD else PALETTE.CREAM_SOFT
 				card.BackgroundTransparency = if rec then 0.04 else 0.16
 				card.Active = false
 				card.LayoutOrder = fIdx + 1
 				card.ZIndex = 17
 				addCorner(card, 16)
-				addStroke(card, if rec then 0.24 else 0.44, if rec then C_TEAL else C_BORDER, 1.1)
+				addStroke(card, if rec then 0.24 else 0.44, if rec then PALETTE.TEAL else PALETTE.BORDER, 1.1)
 				card.Parent = sheetBody
 
 				local badge = Instance.new("Frame")
 				badge.Size = UDim2.fromOffset(28, 28)
 				badge.AnchorPoint = Vector2.new(0, 0.5)
 				badge.Position = UDim2.new(0, 10, 0.5, 0)
-				badge.BackgroundColor3 = if rec then C_MINT else C_CREAM
+				badge.BackgroundColor3 = if rec then PALETTE.MINT else PALETTE.CREAM
 				badge.BackgroundTransparency = 0.14
 				badge.BorderSizePixel = 0
 				badge.Active = false
 				badge.ZIndex = 18
 				addCorner(badge, 99)
 				badge.Parent = card
-				IconCatalog.AttachIcon(badge, "Fish", 15, if rec then C_INK else C_MUTED, 19)
+				IconCatalog.AttachIcon(badge, "Fish", 15, if rec then PALETTE.INK else PALETTE.MUTED, 19)
 
 				local titleStr = if rec
 					then string.format("%s (%s) · Best %.1f kg", f.name, f.rarity, rec.bestKg)
 					else string.format("??? · %s · %s", f.biome, f.rarity)
-				local fn = makeLabel(card, titleStr, 12, true, if rec then C_TEAL else C_INK, 18)
+				local fn = makeLabel(card, titleStr, 12, true, if rec then PALETTE.TEAL else PALETTE.INK, 18)
 				fn.Size = UDim2.new(1, -56, 0, 18)
 				fn.Position = UDim2.fromOffset(46, 9)
 				fn.TextXAlignment = Enum.TextXAlignment.Left
 				fn.TextTruncate = Enum.TextTruncate.AtEnd
 
-				local fnote = makeLabel(card, if rec then f.note else ("Cast a line around " .. f.biome .. " waters."), 11, false, C_MUTED, 18)
+				local fnote = makeLabel(card, if rec then f.note else ("Cast a line around " .. f.biome .. " waters."), 11, false, PALETTE.MUTED, 18)
 				fnote.Size = UDim2.new(1, -56, 0, 28)
 				fnote.Position = UDim2.fromOffset(46, 28)
 				fnote.TextWrapped = true
@@ -1246,7 +1261,7 @@ renderSheet = function()
 		list.SortOrder = Enum.SortOrder.LayoutOrder
 		list.Parent = sheetBody
 
-		local glbl = makeLabel(sheetBody, "RENDER QUALITY PRESET", 11, true, C_TEAL, 18)
+		local glbl = makeLabel(sheetBody, "RENDER QUALITY PRESET", 11, true, PALETTE.TEAL, 18)
 		glbl.Size = UDim2.new(1, 0, 0, 16)
 		glbl.TextXAlignment = Enum.TextXAlignment.Left
 		glbl.LayoutOrder = 1
@@ -1270,14 +1285,14 @@ renderSheet = function()
 			local gb = makeButton(
 				gRow,
 				tier.label,
-				if sel then C_AMBER else C_CARD,
+				if sel then PALETTE.AMBER else PALETTE.CARD,
 				if sel then 0.04 else 0.08,
 				14,
 				22
 			)
 			gb.LayoutOrder = tIdx
 			gb.TextSize = 12
-			gb.TextColor3 = if sel then C_CREAM_TEXT else C_INK
+			gb.TextColor3 = if sel then PALETTE.CREAM_TEXT else PALETTE.INK
 			bindButton("Graphics_" .. tierId, gb, "Sheet", "Audio", nil, function()
 				clientBus:Fire({ type = "PlayUiTap" })
 				updatePref({ graphics = tierId })
@@ -1286,7 +1301,7 @@ renderSheet = function()
 			end)
 		end
 
-		local albl = makeLabel(sheetBody, "AMBIENT AUDIO MIXER", 11, true, C_CORAL, 18)
+		local albl = makeLabel(sheetBody, "AMBIENT AUDIO MIXER", 11, true, PALETTE.CORAL, 18)
 		albl.Size = UDim2.new(1, 0, 0, 16)
 		albl.TextXAlignment = Enum.TextXAlignment.Left
 		albl.LayoutOrder = 3
@@ -1295,57 +1310,57 @@ renderSheet = function()
 			local row = Instance.new("Frame")
 			row.Name = "AudioRow_" .. ch.id
 			row.Size = UDim2.new(1, 0, 0, 38)
-			row.BackgroundColor3 = C_CARD
+			row.BackgroundColor3 = PALETTE.CARD
 			row.BackgroundTransparency = 0.20
 			row.Active = false
 			row.LayoutOrder = 3 + cIdx
 			row.ZIndex = 17
 			addCorner(row, 14)
-			addStroke(row, 0.45, C_BORDER, 1.0)
+			addStroke(row, 0.45, PALETTE.BORDER, 1.0)
 			row.Parent = sheetBody
 
-			local nameL = makeLabel(row, ch.label, 12, true, C_INK, 18)
+			local nameL = makeLabel(row, ch.label, 12, true, PALETTE.INK, 18)
 			nameL.Size = UDim2.new(0.36, -8, 1, 0)
 			nameL.Position = UDim2.fromOffset(10, 0)
 			nameL.TextXAlignment = Enum.TextXAlignment.Left
 			nameL.TextTruncate = Enum.TextTruncate.AtEnd
 
 			local val = (currentProfile.preferences.audio :: any)[ch.id] or ch.defaultVol
-			local minusBtn = makeButton(row, "-", C_CREAM_SOFT, 0.04, 10, 22)
+			local minusBtn = makeButton(row, "-", PALETTE.CREAM_SOFT, 0.04, 10, 22)
 			minusBtn.AnchorPoint = Vector2.new(0, 0.5)
 			minusBtn.Position = UDim2.new(0.38, 0, 0.5, 0)
 			minusBtn.Size = UDim2.fromOffset(34, 28)
 			minusBtn.TextSize = 16
-			minusBtn.TextColor3 = C_INK
+			minusBtn.TextColor3 = PALETTE.INK
 
-			local plusBtn = makeButton(row, "+", C_CREAM_SOFT, 0.04, 10, 22)
+			local plusBtn = makeButton(row, "+", PALETTE.CREAM_SOFT, 0.04, 10, 22)
 			plusBtn.AnchorPoint = Vector2.new(1, 0.5)
 			plusBtn.Position = UDim2.new(1, -6, 0.5, 0)
 			plusBtn.Size = UDim2.fromOffset(34, 28)
 			plusBtn.TextSize = 16
-			plusBtn.TextColor3 = C_INK
+			plusBtn.TextColor3 = PALETTE.INK
 
 			local track = Instance.new("Frame")
 			track.AnchorPoint = Vector2.new(0, 0.5)
 			track.Position = UDim2.new(0.38, 38, 0.5, 0)
 			track.Size = UDim2.new(0.62, -84, 0, 20)
-			track.BackgroundColor3 = C_CREAM_SOFT
+			track.BackgroundColor3 = PALETTE.CREAM_SOFT
 			track.Active = false
 			track.ZIndex = 18
 			addCorner(track, 999)
-			addStroke(track, 0.35, C_BORDER, 1.0)
+			addStroke(track, 0.35, PALETTE.BORDER, 1.0)
 			track.Parent = row
 
 			local fill = Instance.new("Frame")
 			fill.Size = UDim2.fromScale(math.clamp(val, 0.04, 1), 1)
-			fill.BackgroundColor3 = C_MINT
+			fill.BackgroundColor3 = PALETTE.MINT
 			fill.BorderSizePixel = 0
 			fill.Active = false
 			fill.ZIndex = 19
 			addCorner(fill, 999)
 			fill.Parent = track
 
-			local pctLbl = makeLabel(track, string.format("%d%%", math.round(val * 100)), 11, true, C_INK, 20)
+			local pctLbl = makeLabel(track, string.format("%d%%", math.round(val * 100)), 11, true, PALETTE.INK, 20)
 			pctLbl.Size = UDim2.fromScale(1, 1)
 
 			local function stepAudio(delta: number)
@@ -1371,15 +1386,15 @@ renderSheet = function()
 		local musicMuteBtn = makeButton(
 			sheetBody,
 			if musicMuted then "    Unmute Calm Music" else "    Mute Calm Music",
-			if musicMuted then C_AMBER else C_CARD,
+			if musicMuted then PALETTE.AMBER else PALETTE.CARD,
 			0.06,
 			14,
 			22
 		)
 		musicMuteBtn.Size = UDim2.new(1, 0, 0, 38)
 		musicMuteBtn.LayoutOrder = 19
-		musicMuteBtn.TextColor3 = if musicMuted then C_CREAM_TEXT else C_INK
-		IconCatalog.AttachIcon(musicMuteBtn, "MusicNote", 16, if musicMuted then C_CREAM_TEXT else C_INK, 23, Vector2.new(0, 0.5), UDim2.new(0, 14, 0.5, 0))
+		musicMuteBtn.TextColor3 = if musicMuted then PALETTE.CREAM_TEXT else PALETTE.INK
+		IconCatalog.AttachIcon(musicMuteBtn, "MusicNote", 16, if musicMuted then PALETTE.CREAM_TEXT else PALETTE.INK, 23, Vector2.new(0, 0.5), UDim2.new(0, 14, 0.5, 0))
 		bindButton("Audio_MusicMute", musicMuteBtn, "Sheet", "Audio", nil, function()
 			clientBus:Fire({ type = "PlayUiTap" })
 			local nextMusicMute = not currentProfile.preferences.musicMuted
@@ -1392,15 +1407,15 @@ renderSheet = function()
 		local muteBtn = makeButton(
 			sheetBody,
 			if muted then "    Unmute All Sound" else "    Mute All Sound",
-			if muted then C_CORAL else C_CARD,
+			if muted then PALETTE.CORAL else PALETTE.CARD,
 			0.06,
 			14,
 			22
 		)
 		muteBtn.Size = UDim2.new(1, 0, 0, 40)
 		muteBtn.LayoutOrder = 20
-		muteBtn.TextColor3 = if muted then C_CREAM_TEXT else C_INK
-		IconCatalog.AttachIcon(muteBtn, if muted then "SoundMuted" else "SoundOn", 16, if muted then C_CREAM_TEXT else C_INK, 23, Vector2.new(0, 0.5), UDim2.new(0, 14, 0.5, 0))
+		muteBtn.TextColor3 = if muted then PALETTE.CREAM_TEXT else PALETTE.INK
+		IconCatalog.AttachIcon(muteBtn, if muted then "SoundMuted" else "SoundOn", 16, if muted then PALETTE.CREAM_TEXT else PALETTE.INK, 23, Vector2.new(0, 0.5), UDim2.new(0, 14, 0.5, 0))
 		bindButton("Audio_Mute", muteBtn, "Sheet", "Audio", nil, function()
 			clientBus:Fire({ type = "PlayUiTap" })
 			local nextMute = not currentProfile.preferences.audioMuted
@@ -1430,10 +1445,10 @@ renderSheet = function()
 end
 
 for idx, tdef in ipairs(tabOrder) do
-	local tb = makeButton(tabBar, "", C_CARD, 0.72, 11, 17)
+	local tb = makeButton(tabBar, "", PALETTE.CARD, 0.72, 11, 17)
 	tb.LayoutOrder = idx
-	local ic = IconCatalog.AttachIcon(tb, tdef.icon, 14, C_MUTED, 18, Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.34))
-	local tLbl = makeLabel(tb, tdef.label, 10, true, C_INK, 18)
+	local ic = IconCatalog.AttachIcon(tb, tdef.icon, 14, PALETTE.MUTED, 18, Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.34))
+	local tLbl = makeLabel(tb, tdef.label, 10, true, PALETTE.INK, 18)
 	tLbl.AnchorPoint = Vector2.new(0.5, 0.5)
 	tLbl.Position = UDim2.fromScale(0.5, 0.76)
 	tLbl.Size = UDim2.new(1, -4, 0, 12)
@@ -1451,13 +1466,13 @@ end
 -- =====================================================================
 -- 5. Bottom-Center Cozy Context Action Pill (Mobile Safe Area)
 -- =====================================================================
-local contextPill = makeButton(hudGui, "Action", C_CREAM, 0.06, 999, 12)
+local contextPill = makeButton(hudGui, "Action", PALETTE.CREAM, 0.06, 999, 12)
 contextPill.Name = "ContextActionPill"
 contextPill.AnchorPoint = Vector2.new(0.5, 1)
 contextPill.Position = UDim2.new(0.5, 0, 1, -18)
 contextPill.Size = UDim2.fromOffset(172, 44)
 contextPill.TextSize = 13
-contextPill.TextColor3 = C_INK
+contextPill.TextColor3 = PALETTE.INK
 contextPill.Visible = false
 attachSiblingShadow(hudGui, contextPill, 999, 8, 3, 0.84)
 
@@ -1479,55 +1494,55 @@ updateContextPill = function()
 		return
 	end
 	local iconId = "Sparkle"
-	local iconCol = C_INK
+	local iconCol = PALETTE.INK
 	if fishingCtx == "Bite" then
 		resolvedContext = "FishBite"
 		contextPill.Text = "    Reel In!"
-		contextPill.BackgroundColor3 = C_MINT
-		contextPill.TextColor3 = C_INK
+		contextPill.BackgroundColor3 = PALETTE.MINT
+		contextPill.TextColor3 = PALETTE.INK
 		contextPill.Visible = true
 		iconId = "Fish"
-		iconCol = C_INK
+		iconCol = PALETTE.INK
 	elseif fishingCtx == "Waiting" then
 		resolvedContext = "FishWait"
 		contextPill.Text = "    Cancel Cast"
-		contextPill.BackgroundColor3 = C_CREAM
-		contextPill.TextColor3 = C_INK
+		contextPill.BackgroundColor3 = PALETTE.CREAM
+		contextPill.TextColor3 = PALETTE.INK
 		contextPill.Visible = true
 		iconId = "Fish"
-		iconCol = C_TEAL
+		iconCol = PALETTE.TEAL
 	elseif traversalCtx == "Gliding" then
 		resolvedContext = "Gliding"
 		contextPill.Text = "    Stow Glider"
-		contextPill.BackgroundColor3 = C_CREAM
-		contextPill.TextColor3 = C_INK
+		contextPill.BackgroundColor3 = PALETTE.CREAM
+		contextPill.TextColor3 = PALETTE.INK
 		contextPill.Visible = true
 		iconId = "Glider"
-		iconCol = C_CORAL
+		iconCol = PALETTE.CORAL
 	elseif traversalCtx == "Kayak" then
 		resolvedContext = "Kayak"
 		contextPill.Text = "    Exit Kayak"
-		contextPill.BackgroundColor3 = C_CREAM
-		contextPill.TextColor3 = C_INK
+		contextPill.BackgroundColor3 = PALETTE.CREAM
+		contextPill.TextColor3 = PALETTE.INK
 		contextPill.Visible = true
 		iconId = "Kayak"
-		iconCol = C_TEAL
+		iconCol = PALETTE.TEAL
 	elseif traversalCtx == "Sitting" then
 		resolvedContext = "Sitting"
 		contextPill.Text = "    Stand Up"
-		contextPill.BackgroundColor3 = C_CREAM
-		contextPill.TextColor3 = C_INK
+		contextPill.BackgroundColor3 = PALETTE.CREAM
+		contextPill.TextColor3 = PALETTE.INK
 		contextPill.Visible = true
 		iconId = "Bench"
-		iconCol = C_AMBER
+		iconCol = PALETTE.AMBER
 	elseif traversalCtx == "CanGlide" then
 		resolvedContext = "CanGlide"
 		contextPill.Text = "    Deploy Glider"
-		contextPill.BackgroundColor3 = C_AMBER
-		contextPill.TextColor3 = C_CREAM_TEXT
+		contextPill.BackgroundColor3 = PALETTE.AMBER
+		contextPill.TextColor3 = PALETTE.CREAM_TEXT
 		contextPill.Visible = true
 		iconId = "Glider"
-		iconCol = C_CREAM_TEXT
+		iconCol = PALETTE.CREAM_TEXT
 	else
 		resolvedContext = "None"
 		contextPill.Visible = false
@@ -1564,13 +1579,13 @@ photoBar.Name = "PhotoBar"
 photoBar.AnchorPoint = Vector2.new(0.5, 1)
 photoBar.Position = UDim2.new(0.5, 0, 1, -12)
 photoBar.Size = UDim2.fromOffset(348, 134)
-photoBar.BackgroundColor3 = C_CREAM
+photoBar.BackgroundColor3 = PALETTE.CREAM
 photoBar.BackgroundTransparency = 0.05
 photoBar.Active = true
 photoBar.Visible = false
 photoBar.ZIndex = 18
 addCorner(photoBar, 20)
-addStroke(photoBar, 0.25, C_BORDER, 1.5)
+addStroke(photoBar, 0.25, PALETTE.BORDER, 1.5)
 addWarmGradient(photoBar)
 photoBar.Parent = hudGui
 local photoShadow = attachSiblingShadow(hudGui, photoBar, 22, 10, 4, 0.84)
@@ -1584,26 +1599,26 @@ pbScale.Parent = photoBar
 photoBarScale = pbScale
 updateSheetGeometry()
 
-local fovLbl = makeLabel(photoBar, "FOV 64°", 11, true, C_INK, 19)
+local fovLbl = makeLabel(photoBar, "FOV 64°", 11, true, PALETTE.INK, 19)
 fovLbl.Size = UDim2.fromOffset(66, 26)
 fovLbl.Position = UDim2.fromOffset(50, 10)
-local fovDown = makeButton(photoBar, "-", C_CREAM_SOFT, 0.04, 10, 22)
+local fovDown = makeButton(photoBar, "-", PALETTE.CREAM_SOFT, 0.04, 10, 22)
 fovDown.Size = UDim2.fromOffset(32, 26)
 fovDown.Position = UDim2.fromOffset(12, 10)
 fovDown.TextSize = 15
-local fovUp = makeButton(photoBar, "+", C_CREAM_SOFT, 0.04, 10, 22)
+local fovUp = makeButton(photoBar, "+", PALETTE.CREAM_SOFT, 0.04, 10, 22)
 fovUp.Size = UDim2.fromOffset(32, 26)
 fovUp.Position = UDim2.fromOffset(120, 10)
 fovUp.TextSize = 15
 
-local blurLbl = makeLabel(photoBar, "Blur 25%", 11, true, C_INK, 19)
+local blurLbl = makeLabel(photoBar, "Blur 25%", 11, true, PALETTE.INK, 19)
 blurLbl.Size = UDim2.fromOffset(72, 26)
 blurLbl.Position = UDim2.fromOffset(216, 10)
-local blurDown = makeButton(photoBar, "-", C_CREAM_SOFT, 0.04, 10, 22)
+local blurDown = makeButton(photoBar, "-", PALETTE.CREAM_SOFT, 0.04, 10, 22)
 blurDown.Size = UDim2.fromOffset(32, 26)
 blurDown.Position = UDim2.fromOffset(178, 10)
 blurDown.TextSize = 15
-local blurUp = makeButton(photoBar, "+", C_CREAM_SOFT, 0.04, 10, 22)
+local blurUp = makeButton(photoBar, "+", PALETTE.CREAM_SOFT, 0.04, 10, 22)
 blurUp.Size = UDim2.fromOffset(32, 26)
 blurUp.Position = UDim2.fromOffset(298, 10)
 blurUp.TextSize = 15
@@ -1627,13 +1642,13 @@ local function refreshPhotoControls()
 	blurLbl.Text = string.format("Blur %d%%", math.round(photoBlur * 100))
 	for fid, fb in pairs(filterBtns) do
 		local sel = (fid == photoFilterId)
-		fb.BackgroundColor3 = if sel then C_AMBER else C_CARD
-		fb.TextColor3 = if sel then C_CREAM_TEXT else C_INK
+		fb.BackgroundColor3 = if sel then PALETTE.AMBER else PALETTE.CARD
+		fb.TextColor3 = if sel then PALETTE.CREAM_TEXT else PALETTE.INK
 	end
 end
 
 for fIdx, fdef in ipairs(GameConfig.PhotoFilters) do
-	local fb = makeButton(filterRow, fdef.label, C_CARD, 0.06, 12, 22)
+	local fb = makeButton(filterRow, fdef.label, PALETTE.CARD, 0.06, 12, 22)
 	fb.LayoutOrder = fIdx
 	fb.TextSize = 11
 	filterBtns[fdef.id] = fb
@@ -1670,31 +1685,31 @@ bindButton("Photo_BlurUp", blurUp, "Photo", nil, nil, function()
 	refreshPhotoControls()
 end)
 
-local skyCycleBtn = makeButton(photoBar, "Sky", C_CARD, 0.06, 12, 22)
+local skyCycleBtn = makeButton(photoBar, "Sky", PALETTE.CARD, 0.06, 12, 22)
 skyCycleBtn.Size = UDim2.fromOffset(58, 36)
 skyCycleBtn.Position = UDim2.fromOffset(12, 88)
 skyCycleBtn.TextSize = 11
 
-local seasonCycleBtn = makeButton(photoBar, "Season", C_CARD, 0.06, 12, 22)
+local seasonCycleBtn = makeButton(photoBar, "Season", PALETTE.CARD, 0.06, 12, 22)
 seasonCycleBtn.Size = UDim2.fromOffset(66, 36)
 seasonCycleBtn.Position = UDim2.fromOffset(76, 88)
 seasonCycleBtn.TextSize = 11
 
-local shutterBtn = makeButton(photoBar, "Snap", C_MINT, 0.04, 12, 22)
+local shutterBtn = makeButton(photoBar, "Snap", PALETTE.MINT, 0.04, 12, 22)
 shutterBtn.Size = UDim2.fromOffset(60, 36)
 shutterBtn.Position = UDim2.fromOffset(148, 88)
-shutterBtn.TextColor3 = C_INK
+shutterBtn.TextColor3 = PALETTE.INK
 shutterBtn.TextSize = 12
 
-local hideBarBtn = makeButton(photoBar, "Hide", C_CREAM_SOFT, 0.04, 12, 22)
+local hideBarBtn = makeButton(photoBar, "Hide", PALETTE.CREAM_SOFT, 0.04, 12, 22)
 hideBarBtn.Size = UDim2.fromOffset(58, 36)
 hideBarBtn.Position = UDim2.fromOffset(214, 88)
 hideBarBtn.TextSize = 11
 
-local exitPhotoBtn = makeButton(photoBar, "Done", C_CORAL, 0.04, 12, 22)
+local exitPhotoBtn = makeButton(photoBar, "Done", PALETTE.CORAL, 0.04, 12, 22)
 exitPhotoBtn.Size = UDim2.fromOffset(58, 36)
 exitPhotoBtn.Position = UDim2.fromOffset(278, 88)
-exitPhotoBtn.TextColor3 = C_CREAM_TEXT
+exitPhotoBtn.TextColor3 = PALETTE.CREAM_TEXT
 exitPhotoBtn.TextSize = 12
 
 local restoreCatcher = Instance.new("TextButton")
@@ -1717,15 +1732,15 @@ hideHintPill.Name = "PhotoHideHintPill"
 hideHintPill.AnchorPoint = Vector2.new(0.5, 1)
 hideHintPill.Position = UDim2.new(0.5, 0, 1, -18)
 hideHintPill.Size = UDim2.fromOffset(292, 32)
-hideHintPill.BackgroundColor3 = C_CREAM
+hideHintPill.BackgroundColor3 = PALETTE.CREAM
 hideHintPill.BackgroundTransparency = 0.14
 hideHintPill.Active = false
 hideHintPill.ZIndex = 21
 addCorner(hideHintPill, 999)
-addStroke(hideHintPill, 0.35, C_BORDER, 1.0)
+addStroke(hideHintPill, 0.35, PALETTE.BORDER, 1.0)
 hideHintPill.Parent = restoreCatcher
 
-local hideHint = makeLabel(hideHintPill, "HUD Hidden · Tap anywhere to show camera bar", 12, true, C_INK, 22)
+local hideHint = makeLabel(hideHintPill, "HUD Hidden · Tap anywhere to show camera bar", 12, true, PALETTE.INK, 22)
 hideHint.Size = UDim2.fromScale(1, 1)
 
 bindButton("Photo_SkyCycle", skyCycleBtn, "Photo", nil, nil, function()
@@ -1754,7 +1769,7 @@ bindButton("Photo_Snap", shutterBtn, "Photo", nil, nil, function()
 	if InteractionRegistry.TestMode then
 		return
 	end
-	veil.BackgroundColor3 = C_WARM_WHITE
+	veil.BackgroundColor3 = PALETTE.WARM_WHITE
 	veil.BackgroundTransparency = 0.28
 	veil.Visible = true
 	welcomeBox.Visible = false
@@ -1764,7 +1779,7 @@ bindButton("Photo_Snap", shutterBtn, "Photo", nil, nil, function()
 	flash:Play()
 	flash.Completed:Connect(function()
 		veil.Visible = false
-		veil.BackgroundColor3 = C_WARM_WHITE
+		veil.BackgroundColor3 = PALETTE.WARM_WHITE
 	end)
 end)
 
@@ -2053,6 +2068,7 @@ InteractionRegistry.Controls = {
 	end,
 }
 InteractionRegistry.Ready = true
+InteractionRegistry.RegisterClientModule("GlassHUD")
 
 RunService.Heartbeat:Connect(function()
 	local char = localPlayer.Character

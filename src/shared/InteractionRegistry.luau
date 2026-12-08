@@ -18,6 +18,8 @@ export type HandlerEntry = {
 InteractionRegistry.Handlers = {} :: { [string]: HandlerEntry }
 InteractionRegistry.Controls = {} :: { [string]: any }
 InteractionRegistry.ClientRemotes = {} :: { [string]: { string } }
+InteractionRegistry.ClientModules = {} :: { [string]: boolean }
+InteractionRegistry.ClientState = {} :: { [string]: any }
 InteractionRegistry.TestMode = false
 InteractionRegistry.Ready = false
 
@@ -74,6 +76,10 @@ function InteractionRegistry.RegisterClientRemote(remote: RemoteEvent, owner: st
 		end
 	end
 	table.insert(list, owner)
+end
+
+function InteractionRegistry.RegisterClientModule(name: string)
+	InteractionRegistry.ClientModules[name] = true
 end
 
 function InteractionRegistry.WaitForChildSafe(parent: Instance, childName: string, timeout: number?): Instance?

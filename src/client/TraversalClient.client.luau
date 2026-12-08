@@ -201,6 +201,8 @@ clientBus.Event:Connect(function(msg: any)
 	end
 end)
 
+InteractionRegistry.RegisterClientModule("TraversalClient")
+
 RunService.Heartbeat:Connect(function(dt: number)
 	local char = localPlayer.Character
 	local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil

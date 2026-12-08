@@ -56,8 +56,9 @@ if not clouds then
 end
 
 pcall(function()
-	(Lighting :: any).LightingStyle = Enum.LightingStyle.Realistic
-	(Lighting :: any).PrioritizeLightingQuality = true
+	local lightingAny: any = Lighting
+	lightingAny.LightingStyle = Enum.LightingStyle.Realistic
+	lightingAny.PrioritizeLightingQuality = true
 end)
 
 local activePresetId = "GoldenSunset"
@@ -525,6 +526,13 @@ local function findFilter(filterId: string)
 	return GameConfig.PhotoFilters[1]
 end
 
+local function syncClientState()
+	InteractionRegistry.ClientState.atmosphere = activePresetId
+	InteractionRegistry.ClientState.season = activeSeasonId
+	InteractionRegistry.ClientState.weather = activeWeather
+	InteractionRegistry.ClientState.graphics = activeGraphics
+end
+
 dataSyncRemote.OnClientEvent:Connect(function(profile: any)
 	if type(profile) == "table" and type(profile.preferences) == "table" then
 		local prefs = profile.preferences
@@ -541,6 +549,7 @@ dataSyncRemote.OnClientEvent:Connect(function(profile: any)
 		if type(prefs.graphics) == "string" and GameConfig.GraphicsTiers[prefs.graphics] then
 			applyGraphicsTier(prefs.graphics)
 		end
+		syncClientState()
 	end
 end)
 
@@ -550,13 +559,17 @@ clientBus.Event:Connect(function(msg: any)
 	end
 	if msg.type == "SetAtmosphere" and type(msg.id) == "string" and GameConfig.AtmospherePresets[msg.id] then
 		activePresetId = msg.id
+		syncClientState()
 	elseif msg.type == "SetSeason" and type(msg.id) == "string" and GameConfig.Seasons[msg.id] then
 		activeSeasonId = msg.id
 		lastSeasonApplyClock = -10
+		syncClientState()
 	elseif msg.type == "SetWeather" and type(msg.id) == "string" then
 		activeWeather = msg.id
+		syncClientState()
 	elseif msg.type == "SetGraphics" and type(msg.id) == "string" and GameConfig.GraphicsTiers[msg.id] then
 		applyGraphicsTier(msg.id)
+		syncClientState()
 	elseif msg.type == "PhotoModeState" then
 		photoMode = msg.active == true
 		applyGraphicsTier(activeGraphics)
@@ -575,6 +588,8 @@ localPlayer.CharacterAdded:Connect(function()
 end)
 
 applyGraphicsTier(activeGraphics)
+syncClientState()
+InteractionRegistry.RegisterClientModule("AtmosphereClient")
 
 local lastLanternUpdate = -10
 

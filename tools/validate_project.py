@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import math
 import re
+import shutil
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -303,11 +305,57 @@ def check_luau_syntax(path: Path, src: str):
     if block_stack:
         raise ValidationError(f"{path.name}: unclosed block stack {block_stack}")
 
+    prev_nonempty = ""
+    for line_no, raw_line in enumerate(stripped.splitlines(), start=1):
+        s = raw_line.strip()
+        if not s:
+            continue
+        if s[0] in ("(", "[") and prev_nonempty:
+            safe_prev = bool(
+                re.search(
+                    r"(?:[([{\,=+\-*/;:]|\.\.|\bif|\belseif|\bwhile|\buntil|\bthen|\belse|\bdo|\breturn|\band|\bor|\bnot)\s*$",
+                    prev_nonempty,
+                )
+                or re.search(r"\bfunction\s*(?:[A-Za-z_][A-Za-z0-9_.:]*)?\s*\([^)]*\)\s*(?::\s*[^\s=]+)?\s*$", prev_nonempty)
+            )
+            if not safe_prev:
+                raise ValidationError(
+                    f"{path.name}:{line_no}: ambiguous statement starting with '{s[0]}' after '{prev_nonempty}'"
+                )
+        prev_nonempty = s
+
+
+def find_luau_compile() -> str:
+    found = shutil.which("luau-compile")
+    if found:
+        return found
+    for cand in (Path("/home/antigravity/.local/bin/luau-compile"), Path.home() / ".local" / "bin" / "luau-compile"):
+        if cand.exists() and cand.is_file():
+            return str(cand)
+    raise ValidationError("luau-compile binary not found on PATH or ~/.local/bin/luau-compile")
+
+
+def run_luau_compiler_gate(luau_files: List[Path]):
+    luau_bin = find_luau_compile()
+    for fp in luau_files:
+        proc = subprocess.run(
+            [luau_bin, "--binary", str(fp)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            err_msg = proc.stderr.strip() or f"exit code {proc.returncode}"
+            raise ValidationError(f"{fp.name}: luau-compile syntax/compile error:\n{err_msg}")
+    print(f"[PASS] Real Luau compiler (luau-compile) compiled all {len(luau_files)} scripts cleanly")
+
 
 def validate_luau_and_contracts(xml_root: ET.Element):
     luau_files = sorted(SRC_DIR.rglob("*.luau"))
     if len(luau_files) < 19:
         raise ValidationError(f"Expected >= 19 Luau files (including InteractionRegistry & SelfTest), found {len(luau_files)}")
+    run_luau_compiler_gate(luau_files)
 
     prompts_md = ROOT_DIR / "PROMPTS.md"
     if not prompts_md.exists():

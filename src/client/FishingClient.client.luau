@@ -181,6 +181,8 @@ localPlayer.CharacterAdded:Connect(function()
 	cancelFishing(false)
 end)
 
+InteractionRegistry.RegisterClientModule("FishingClient")
+
 RunService.Heartbeat:Connect(function()
 	if state == "Idle" then
 		return

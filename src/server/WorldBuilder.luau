@@ -169,7 +169,11 @@ local function snapPropsToTerrain(worldFolder: Instance)
 	if story then
 		for _, child in ipairs(story:GetChildren()) do
 			local cname = child.Name
-			if string.find(cname, "^Signpost_") or string.find(cname, "^BeachPole_") or string.find(cname, "^CampPole_") then
+			if
+				(string.find(cname, "^Signpost_") and cname ~= "Signpost_Bridge" and cname ~= "Signpost_SouthFork")
+				or string.find(cname, "^BeachPole_")
+				or string.find(cname, "^CampPole_")
+			then
 				snapModelToTerrain(child, rayParams, 0.45, false)
 			elseif string.find(cname, "^CampBlanket") or cname == "CampTeaSet" then
 				snapModelToTerrain(child, rayParams, 0.08, true)

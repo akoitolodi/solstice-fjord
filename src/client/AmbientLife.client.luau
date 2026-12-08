@@ -158,17 +158,20 @@ type SkyBird = {
 }
 local skyBirds: { SkyBird } = {}
 for i = 1, 7 do
+	local isNearBridge = (i <= 3)
 	table.insert(skyBirds, {
 		wingL = makeCreaturePart("HorizonBirdL_" .. i, Vector3.new(1.2, 0.08, 0.35), Color3.fromRGB(74, 58, 56), Enum.Material.SmoothPlastic),
 		wingR = makeCreaturePart("HorizonBirdR_" .. i, Vector3.new(1.2, 0.08, 0.35), Color3.fromRGB(74, 58, 56), Enum.Material.SmoothPlastic),
-		x0 = 140 - i * 48,
-		y0 = 76 + (i % 4) * 9,
-		z0 = -55 + (i - 4) * 18,
+		x0 = if isNearBridge then (40 - (i - 1) * 40) else (140 - i * 48),
+		y0 = if isNearBridge then (54 + (i - 1) * 6) else (76 + (i % 4) * 9),
+		z0 = if isNearBridge then (-36 + (i - 1) * 24) else (-55 + (i - 4) * 18),
 		speed = 11.5 + (i % 3) * 2.2,
 		phase = i * 0.9,
 		active = true,
 	})
 end
+
+InteractionRegistry.RegisterClientModule("AmbientLife")
 
 local accumDt = 0
 RunService.Heartbeat:Connect(function(dt: number)

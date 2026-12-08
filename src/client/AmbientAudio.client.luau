@@ -86,6 +86,12 @@ local mixer = {
 	Music = GameConfig.DefaultPreferences.audio.Music,
 }
 
+local function syncAudioClientState()
+	InteractionRegistry.ClientState.audioMuted = audioMuted
+	InteractionRegistry.ClientState.musicMuted = musicMuted
+end
+syncAudioClientState()
+
 dataSyncRemote.OnClientEvent:Connect(function(profile: any)
 	if type(profile) == "table" and type(profile.preferences) == "table" then
 		local p = profile.preferences
@@ -102,6 +108,7 @@ dataSyncRemote.OnClientEvent:Connect(function(profile: any)
 				end
 			end
 		end
+		syncAudioClientState()
 	end
 end)
 
@@ -126,8 +133,10 @@ clientBus.Event:Connect(function(msg: any)
 		end
 	elseif msg.type == "SetAudioMuted" and type(msg.muted) == "boolean" then
 		audioMuted = msg.muted
+		syncAudioClientState()
 	elseif msg.type == "SetMusicMuted" and type(msg.muted) == "boolean" then
 		musicMuted = msg.muted
+		syncAudioClientState()
 	elseif msg.type == "PlayUiTap" then
 		playSfx("UiTap", mixer.Chimes)
 	elseif msg.type == "PlayMenuOpen" then
@@ -144,6 +153,8 @@ clientBus.Event:Connect(function(msg: any)
 		playSfx("GliderWhoosh", math.max(0.45, mixer.Wind))
 	end
 end)
+
+InteractionRegistry.RegisterClientModule("AmbientAudio")
 
 toastRemote.OnClientEvent:Connect(function(payload: any)
 	if type(payload) == "table" and payload.chime == true then

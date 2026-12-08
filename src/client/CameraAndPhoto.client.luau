@@ -208,6 +208,7 @@ localPlayer.CharacterAdded:Connect(function()
 end)
 
 applyViewDistances()
+InteractionRegistry.RegisterClientModule("CameraAndPhoto")
 
 RunService.RenderStepped:Connect(function(dt: number)
 	local cam = Workspace.CurrentCamera
