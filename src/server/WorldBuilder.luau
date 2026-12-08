@@ -11,6 +11,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local WorldLayout = require(Modules:WaitForChild("WorldLayout"))
 local TerrainMath = require(Modules:WaitForChild("TerrainMath"))
+local AssetLoader = require(script.Parent:WaitForChild("AssetLoader"))
 
 local WorldBuilder = {}
 
@@ -153,7 +154,7 @@ local function snapPropsToTerrain(worldFolder: Instance)
 		local children = details:GetChildren()
 		for i, child in ipairs(children) do
 			local cname = child.Name
-			if string.find(cname, "Flower") or string.find(cname, "Grass") or string.find(cname, "Mushroom") or string.find(cname, "Shell") then
+			if string.find(cname, "Flower") or string.find(cname, "Grass") or string.find(cname, "Mushroom") or string.find(cname, "Shell") or string.find(cname, "Bush") then
 				snapModelToTerrain(child, rayParams, 0.14, true)
 			elseif string.find(cname, "StepStone") or string.find(cname, "Driftwood") or string.find(cname, "MossRock") then
 				snapModelToTerrain(child, rayParams, 0.36, false)
@@ -545,6 +546,9 @@ function WorldBuilder.Setup(
 	if worldFolder then
 		upgradeSnowMaterials(worldFolder)
 		snapPropsToTerrain(worldFolder)
+		xpcall(function()
+			AssetLoader.LoadAndPlace(worldFolder)
+		end, warn)
 		setupSignpostGuis(worldFolder)
 		setupBenchPrompts(worldFolder, remotesFolder, onBenchSat)
 	end

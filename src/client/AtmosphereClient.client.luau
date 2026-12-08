@@ -120,15 +120,35 @@ local function scanLanternLights()
 	end
 end
 
--- Track foliage parts cleanly by naming convention for live seasonal transformations
+-- Track foliage parts (procedural Nature + runtime LoadedAssets), WinterHeroProps, and small ground details
 type FoliageEntry = {
 	part: BasePart,
 	group: "Evergreen" | "Deciduous" | "SpringZone" | "AutumnZone",
 	altBit: boolean,
 	elevY: number,
+	isLoaded: boolean,
+	sa: SurfaceAppearance?,
 }
+type WinterPartRec = {
+	part: BasePart,
+	origTrans: number,
+	origCollide: boolean,
+}
+type WinterLightRec = {
+	light: Light,
+	origBright: number,
+}
+type DetailPropEntry = {
+	pos: Vector3,
+	smoothHide: boolean,
+	parts: { { part: BasePart, baseTrans: number } },
+}
+
 local foliageList: { FoliageEntry } = {}
 local foliageTracked: { [Instance]: boolean } = {}
+local winterParts: { WinterPartRec } = {}
+local winterLights: { WinterLightRec } = {}
+local detailPropsList: { DetailPropEntry } = {}
 
 local function scanFoliage()
 	local world = Workspace:FindFirstChild("SolsticeWorld")
@@ -136,31 +156,115 @@ local function scanFoliage()
 		return
 	end
 	local nature = world:FindFirstChild("Nature")
-	if not nature then
-		return
-	end
-	for _, d in ipairs(nature:GetDescendants()) do
-		if d:IsA("BasePart") and not foliageTracked[d] then
-			local n = d.Name
-			local grp: ("Evergreen" | "Deciduous" | "SpringZone" | "AutumnZone")? = nil
-			if string.find(n, "^EvergreenBough_") then
-				grp = "Evergreen"
-			elseif string.find(n, "^SpringLeaf_") then
-				grp = "SpringZone"
-			elseif string.find(n, "^AutumnLeaf_") then
-				grp = "AutumnZone"
-			elseif string.find(n, "^DeciduousLeaf_") then
-				grp = "Deciduous"
+	if nature then
+		for _, d in ipairs(nature:GetDescendants()) do
+			if d:IsA("BasePart") and not foliageTracked[d] then
+				local n = d.Name
+				local grp: ("Evergreen" | "Deciduous" | "SpringZone" | "AutumnZone")? = nil
+				if string.find(n, "^EvergreenBough_") then
+					grp = "Evergreen"
+				elseif string.find(n, "^SpringLeaf_") then
+					grp = "SpringZone"
+				elseif string.find(n, "^AutumnLeaf_") then
+					grp = "AutumnZone"
+				elseif string.find(n, "^DeciduousLeaf_") then
+					grp = "Deciduous"
+				end
+				if grp then
+					foliageTracked[d] = true
+					local idxSeed = (math.round(math.abs(d.Position.X + d.Position.Z)) % 2 == 1)
+					table.insert(foliageList, {
+						part = d,
+						group = grp,
+						altBit = idxSeed,
+						elevY = d.Position.Y,
+						isLoaded = false,
+						sa = nil,
+					})
+				end
 			end
-			if grp then
-				foliageTracked[d] = true
-				local idxSeed = (math.round(math.abs(d.Position.X + d.Position.Z)) % 2 == 1)
-				table.insert(foliageList, {
+		end
+	end
+
+	local loaded = world:FindFirstChild("LoadedAssets")
+	if loaded then
+		for _, d in ipairs(loaded:GetDescendants()) do
+			if d:IsA("BasePart") and not foliageTracked[d] then
+				local gAttr = d:GetAttribute("SolsticeFoliageGroup")
+				if gAttr == "Evergreen" or gAttr == "Deciduous" or gAttr == "SpringZone" or gAttr == "AutumnZone" then
+					foliageTracked[d] = true
+					local idxSeed = (math.round(math.abs(d.Position.X + d.Position.Z)) % 2 == 1)
+					table.insert(foliageList, {
+						part = d,
+						group = gAttr,
+						altBit = idxSeed,
+						elevY = d.Position.Y,
+						isLoaded = true,
+						sa = d:FindFirstChildOfClass("SurfaceAppearance"),
+					})
+				end
+			end
+		end
+	end
+
+	table.clear(winterParts)
+	table.clear(winterLights)
+	local winterFolder = world:FindFirstChild("WinterHeroProps")
+	if winterFolder then
+		for _, d in ipairs(winterFolder:GetDescendants()) do
+			if d:IsA("BasePart") then
+				local oTrans = d:GetAttribute("OrigTransparency")
+				local oColl = d:GetAttribute("OrigCanCollide")
+				table.insert(winterParts, {
 					part = d,
-					group = grp,
-					altBit = idxSeed,
-					elevY = d.Position.Y,
+					origTrans = if type(oTrans) == "number" then oTrans else 0,
+					origCollide = if type(oColl) == "boolean" then oColl else false,
 				})
+			elseif d:IsA("Light") then
+				local oB = d:GetAttribute("OrigBrightness")
+				table.insert(winterLights, {
+					light = d,
+					origBright = if type(oB) == "number" then oB else 1.0,
+				})
+			end
+		end
+	end
+
+	table.clear(detailPropsList)
+	local dIdx = 0
+	for _, folderName in ipairs({ "WorldDetails", "LoadedAssets" }) do
+		local fld = world:FindFirstChild(folderName)
+		if fld then
+			for _, m in ipairs(fld:GetChildren()) do
+				if m:IsA("Model") then
+					local mn = m.Name
+					if
+						string.find(mn, "Flower")
+						or string.find(mn, "Grass")
+						or string.find(mn, "Mushroom")
+						or string.find(mn, "Shell")
+						or string.find(mn, "Bush")
+					then
+						local parts: { { part: BasePart, baseTrans: number } } = {}
+						local repPos: Vector3? = nil
+						for _, p in ipairs(m:GetDescendants()) do
+							if p:IsA("BasePart") then
+								if not repPos then
+									repPos = p.Position
+								end
+								table.insert(parts, { part = p, baseTrans = p.Transparency })
+							end
+						end
+						if repPos and #parts > 0 then
+							dIdx += 1
+							table.insert(detailPropsList, {
+								pos = repPos,
+								smoothHide = (dIdx % 2 == 0),
+								parts = parts,
+							})
+						end
+					end
+				end
 			end
 		end
 	end
@@ -180,6 +284,7 @@ Workspace:GetAttributeChangedSignal("AssetsLoaded"):Connect(function()
 	if Workspace:GetAttribute("AssetsLoaded") == true then
 		scanFoliage()
 		scanLanternLights()
+		lastSeasonApplyClock = -10
 	end
 end)
 
@@ -488,34 +593,47 @@ local function applySeasonWorld(s: GameConfig.SeasonDef)
 		scanFoliage()
 	end
 
-	local snowWhite = Color3.fromRGB(224, 236, 248)
+	local snowWhite = Color3.fromRGB(224, 232, 240)
 	for _, entry in ipairs(foliageList) do
 		local p = entry.part
 		if p.Parent then
+			local targetCol: Color3
 			if entry.group == "Evergreen" then
 				if entry.elevY >= 78 and not entry.altBit then
-					p.Color = snowWhite
+					targetCol = snowWhite
 				else
-					p.Color = if entry.altBit then s.evergreenA else s.evergreenB
+					targetCol = if entry.altBit then s.evergreenA else s.evergreenB
 				end
 			elseif entry.group == "SpringZone" then
 				if s.id == "Winter" then
-					p.Color = s.deciduousA
+					targetCol = s.deciduousA
+					if not entry.isLoaded then p.Material = Enum.Material.SmoothPlastic end
 				elseif s.id == "Autumn" then
-					p.Color = s.deciduousB
+					targetCol = s.deciduousB
+					if not entry.isLoaded then p.Material = Enum.Material.LeafyGrass end
 				else
-					p.Color = if entry.altBit then Color3.fromRGB(246, 186, 208) else Color3.fromRGB(252, 232, 240)
+					targetCol = if entry.altBit then Color3.fromRGB(252, 178, 206) else Color3.fromRGB(255, 214, 230)
+					if not entry.isLoaded then p.Material = Enum.Material.SmoothPlastic end
 				end
 			elseif entry.group == "AutumnZone" then
 				if s.id == "Winter" then
-					p.Color = s.deciduousA
+					targetCol = s.deciduousA
 				elseif s.id == "Spring" then
-					p.Color = Color3.fromRGB(116, 174, 92)
+					targetCol = Color3.fromRGB(118, 152, 88)
 				else
-					p.Color = if entry.altBit then Color3.fromRGB(218, 86, 48) else Color3.fromRGB(236, 168, 56)
+					targetCol = if entry.altBit then Color3.fromRGB(208, 84, 52) else Color3.fromRGB(224, 134, 54)
 				end
 			else
-				p.Color = if entry.altBit then s.deciduousA else s.deciduousB
+				targetCol = if entry.altBit then s.deciduousA else s.deciduousB
+				if not entry.isLoaded then
+					p.Material = if s.id == "Spring" or s.id == "Winter" then Enum.Material.SmoothPlastic else Enum.Material.LeafyGrass
+				end
+			end
+			p.Color = targetCol
+			if entry.sa and entry.sa.Parent then
+				pcall(function()
+					(entry.sa :: any).Color = targetCol
+				end)
 			end
 		end
 	end
@@ -616,6 +734,9 @@ syncClientState()
 InteractionRegistry.RegisterClientModule("AtmosphereClient")
 
 local lastLanternUpdate = -10
+local winterVis = 0
+local lastAppliedWinterVis = -1
+local lastDetailCullClock = -10
 
 RunService.RenderStepped:Connect(function(dt: number)
 	local alpha = math.clamp(dt * 2.4, 0.01, 0.22)
@@ -766,6 +887,42 @@ RunService.RenderStepped:Connect(function(dt: number)
 				else
 					fp.Color = foamCol
 					fp.Transparency = math.clamp(0.54 + foamNightFade + 0.12 * math.sin(now * 1.4 + item.phase), 0.44, 0.92)
+				end
+			end
+		end
+	end
+
+	-- Winter-only Christmas Trees gentle fade in/out + mobile ground prop distance culling
+	local winterTarget = if activeSeasonId == "Winter" or (activeSeasonId == "Auto" and seasonDisplay == "Winter") then 1 else 0
+	if math.abs(winterTarget - winterVis) < 0.005 then
+		winterVis = winterTarget
+	else
+		winterVis = numLerp(winterVis, winterTarget, math.clamp(dt * 1.8, 0.01, 0.15))
+	end
+	if #winterParts > 0 and math.abs(winterVis - lastAppliedWinterVis) > 0.005 then
+		lastAppliedWinterVis = winterVis
+		for _, wp in ipairs(winterParts) do
+			if wp.part.Parent then
+				wp.part.Transparency = numLerp(1, wp.origTrans, winterVis)
+				wp.part.CanCollide = (winterVis > 0.5 and wp.origCollide)
+			end
+		end
+		for _, wl in ipairs(winterLights) do
+			if wl.light.Parent then
+				wl.light.Enabled = (winterVis > 0.08)
+				wl.light.Brightness = wl.origBright * winterVis
+			end
+		end
+	end
+
+	if now - lastDetailCullClock >= 0.45 and #detailPropsList > 0 then
+		lastDetailCullClock = now
+		local maxDist = if isSmoothTier then 105 else 155
+		for _, entry in ipairs(detailPropsList) do
+			local show = ((entry.pos - refPos).Magnitude <= maxDist) and not (isSmoothTier and entry.smoothHide)
+			for _, pRec in ipairs(entry.parts) do
+				if pRec.part.Parent then
+					pRec.part.Transparency = if show then pRec.baseTrans else 1
 				end
 			end
 		end

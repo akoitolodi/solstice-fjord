@@ -347,12 +347,18 @@ def make_part(
     cast_shadow: bool = True,
     shape: str = "Block",
     class_name: str = "Part",
+    can_touch: bool = True,
+    can_query: bool = True,
 ) -> Tuple[ET.Element, str]:
     ref = next_ref()
     item, props = make_item(parent, class_name, name, ref)
     add_prop(props, "bool", "Anchored", "true" if anchored else "false")
     add_cframe(props, "CFrame", cf)
     add_prop(props, "bool", "CanCollide", "true" if can_collide else "false")
+    if not can_touch:
+        add_prop(props, "bool", "CanTouch", "false")
+    if not can_query:
+        add_prop(props, "bool", "CanQuery", "false")
     add_prop(props, "bool", "CastShadow", "true" if cast_shadow else "false")
     add_prop(props, "Color3uint8", "Color3uint8", rgb_uint8(*color))
     add_prop(props, "token", "Material", str(MATERIALS[material]))
@@ -820,10 +826,25 @@ def build_realistic_evergreen(parent: ET.Element, name: str, x: float, y: float,
                 col,
                 mat,
                 can_collide=False,
+                cast_shadow=False,
+                can_touch=False,
+                can_query=False,
             )
 
 
-def build_realistic_deciduous(parent: ET.Element, name: str, x: float, y: float, z: float, scale: float, leaf_prefix: str, col_a: Tuple[int, int, int], col_b: Tuple[int, int, int], rng: random.Random):
+def build_realistic_deciduous(
+    parent: ET.Element,
+    name: str,
+    x: float,
+    y: float,
+    z: float,
+    scale: float,
+    leaf_prefix: str,
+    col_a: Tuple[int, int, int],
+    col_b: Tuple[int, int, int],
+    rng: random.Random,
+    leaf_mat: str = "LeafyGrass",
+):
     tm = make_model(parent, name)
     trunk_h = (10.5 + rng.uniform(-1.0, 1.8)) * scale
     tilt_x = rng.uniform(-0.075, 0.075)
@@ -859,8 +880,11 @@ def build_realistic_deciduous(parent: ET.Element, name: str, x: float, y: float,
             (sx * rng.uniform(0.9, 1.12), sy, sz * rng.uniform(0.9, 1.12)),
             cframe_from_euler(x + ox, y + oy - 1.2, z + oz, rng.uniform(-0.24, 0.24), rng.uniform(0, 6.28), rng.uniform(-0.24, 0.24)),
             col,
-            "LeafyGrass",
+            leaf_mat,
             can_collide=False,
+            cast_shadow=False,
+            can_touch=False,
+            can_query=False,
         )
 
 
@@ -889,11 +913,23 @@ def build_nature_scatter(world_root: ET.Element):
         dist_wf = math.sqrt((x - 150.0) ** 2 + (z + 8.0) ** 2)
         dist_camp = math.sqrt((x - 82.0) ** 2 + (z - 114.0) ** 2)
         if y < 68.0 and dist_wf < 95.0 and rng.random() < 0.65:
-            build_realistic_deciduous(nm, f"FjordDeciduous_{trees_placed}", x, y, z, scale, "SpringLeaf", (246, 186, 208), (252, 232, 240), rng)
+            build_realistic_deciduous(
+                nm,
+                f"FjordDeciduous_{trees_placed}",
+                x,
+                y,
+                z,
+                scale,
+                "SpringLeaf",
+                (252, 178, 206),
+                (255, 214, 230),
+                rng,
+                leaf_mat="SmoothPlastic",
+            )
         elif y < 68.0 and dist_camp < 85.0 and rng.random() < 0.65:
-            build_realistic_deciduous(nm, f"FjordDeciduous_{trees_placed}", x, y, z, scale, "AutumnLeaf", (218, 86, 48), (236, 168, 56), rng)
+            build_realistic_deciduous(nm, f"FjordDeciduous_{trees_placed}", x, y, z, scale, "AutumnLeaf", (208, 84, 52), (224, 134, 54), rng)
         elif y < 62.0 and rng.random() < 0.40:
-            build_realistic_deciduous(nm, f"FjordDeciduous_{trees_placed}", x, y, z, scale, "DeciduousLeaf", (76, 124, 58), (98, 138, 62), rng)
+            build_realistic_deciduous(nm, f"FjordDeciduous_{trees_placed}", x, y, z, scale, "DeciduousLeaf", (84, 116, 64), (102, 130, 68), rng)
         else:
             build_realistic_evergreen(nm, f"FjordPine_{trees_placed}", x, y, z, scale, rng)
 
@@ -943,10 +979,10 @@ def build_world_details(world_root: ET.Element):
     rng = random.Random(202620)
 
     flower_colors = [
-        (246, 206, 86),   # Buttercup gold
-        (232, 142, 152),  # Wild rose coral
-        (192, 174, 236),  # Meadow lavender
-        (248, 242, 224),  # Warm daisy ivory
+        (242, 198, 92),   # Buttercup gold
+        (228, 142, 152),  # Wild rose coral
+        (186, 170, 224),  # Meadow lavender
+        (246, 240, 224),  # Warm daisy ivory
     ]
 
     # 1. Wildflower meadows around Pine Camp, valley paths & Waterfall shore (50 patches)
@@ -974,12 +1010,12 @@ def build_world_details(world_root: ET.Element):
             placed += 1
             f_idx += 1
             fm = make_model(dm, f"FlowerPatch_{f_idx}")
-            make_part(fm, "LeafBase", (1.6, 0.25, 1.5), cframe_from_euler(fx, fy + 0.1, fz, 0, rng.uniform(0, 6.28), 0), (74, 126, 62), "LeafyGrass", can_collide=False, cast_shadow=False)
+            make_part(fm, "LeafBase", (1.6, 0.25, 1.5), cframe_from_euler(fx, fy + 0.1, fz, 0, rng.uniform(0, 6.28), 0), (76, 106, 60), "LeafyGrass", can_collide=False, cast_shadow=False, can_touch=False, can_query=False)
             col = rng.choice(flower_colors)
             for p_i in range(3):
                 ox = rng.uniform(-0.55, 0.55)
                 oz = rng.uniform(-0.55, 0.55)
-                make_part(fm, f"Bloom_{p_i+1}", (0.42, 0.48, 0.42), cframe_from_euler(fx + ox, fy + 0.42, fz + oz, rng.uniform(-0.25, 0.25), rng.uniform(0, 6.28), rng.uniform(-0.25, 0.25)), col, "SmoothPlastic", can_collide=False, cast_shadow=False)
+                make_part(fm, f"Bloom_{p_i+1}", (0.42, 0.48, 0.42), cframe_from_euler(fx + ox, fy + 0.42, fz + oz, rng.uniform(-0.25, 0.25), rng.uniform(0, 6.28), rng.uniform(-0.25, 0.25)), col, "SmoothPlastic", can_collide=False, cast_shadow=False, can_touch=False, can_query=False)
 
     # 2. Tall grass tufts along meadows, river banks & trail borders (56 tufts)
     grass_zones = [
@@ -1007,9 +1043,9 @@ def build_world_details(world_root: ET.Element):
             g_idx += 1
             gm = make_model(dm, f"GrassTuft_{g_idx}")
             yaw = rng.uniform(0, 6.28)
-            gcol = (68, 118, 56) if g_idx % 2 == 0 else (84, 134, 64)
-            make_part(gm, "BladeA", (0.18, 1.55, 1.15), cframe_from_euler(tx, ty + 0.6, tz, 0.14, yaw, 0.12), gcol, "LeafyGrass", can_collide=False, cast_shadow=False)
-            make_part(gm, "BladeB", (0.18, 1.35, 1.05), cframe_from_euler(tx + 0.1, ty + 0.55, tz - 0.1, -0.14, yaw + 1.2, -0.12), gcol, "LeafyGrass", can_collide=False, cast_shadow=False)
+            gcol = (74, 104, 58) if g_idx % 2 == 0 else (88, 114, 66)
+            make_part(gm, "BladeA", (0.18, 1.55, 1.15), cframe_from_euler(tx, ty + 0.6, tz, 0.14, yaw, 0.12), gcol, "LeafyGrass", can_collide=False, cast_shadow=False, can_touch=False, can_query=False)
+            make_part(gm, "BladeB", (0.18, 1.35, 1.05), cframe_from_euler(tx + 0.1, ty + 0.55, tz - 0.1, -0.14, yaw + 1.2, -0.12), gcol, "LeafyGrass", can_collide=False, cast_shadow=False, can_touch=False, can_query=False)
 
     # 3. Woodland mushrooms around Pine Camp & shaded groves (22 clusters)
     for m_i in range(1, 23):
@@ -1024,7 +1060,33 @@ def build_world_details(world_root: ET.Element):
         sc = rng.uniform(0.8, 1.35)
         make_vertical_cylinder(mm, "Stem", 0.32 * sc, 0.72 * sc, mx, my + 0.32 * sc, mz, (242, 232, 212), "SmoothPlastic", can_collide=False, cast_shadow=False)
         cap_col = (212, 98, 72) if m_i % 2 == 0 else (232, 168, 86)
-        make_part(mm, "Cap", (0.95 * sc, 0.36 * sc, 0.95 * sc), cframe_from_euler(mx, my + 0.72 * sc, mz, 0, rng.uniform(0, 6.28), 0), cap_col, "SmoothPlastic", can_collide=False, cast_shadow=False, shape="Wedge")
+        make_part(mm, "Cap", (0.95 * sc, 0.36 * sc, 0.95 * sc), cframe_from_euler(mx, my + 0.72 * sc, mz, 0, rng.uniform(0, 6.28), 0), cap_col, "SmoothPlastic", can_collide=False, cast_shadow=False, shape="Wedge", can_touch=False, can_query=False)
+
+    # 3b. Valley & Woodland Shrub Bushes (24 lean 2-part bushes, zero sphere)
+    b_idx = 0
+    bush_zones = [(82.0, 114.0, 16.0, 44.0, 10), (-42.0, 74.0, 12.0, 34.0, 8), (138.0, 42.0, 14.0, 34.0, 6)]
+    for bzx, bzz, br_min, br_max, b_target in bush_zones:
+        b_placed = 0
+        b_tries = 0
+        while b_placed < b_target and b_tries < b_target * 14:
+            b_tries += 1
+            ang = rng.uniform(0, 6.28)
+            rad = rng.uniform(br_min, br_max)
+            bx = bzx + math.cos(ang) * rad
+            bz = bzz + math.sin(ang) * rad
+            if not is_clear_of_trails_and_landmarks(bx, bz, 12.0):
+                continue
+            by = terrain_height_at(bx, bz)
+            if by < 4.5 or by > 62.0:
+                continue
+            b_placed += 1
+            b_idx += 1
+            bm_bush = make_model(dm, f"Bush_{b_idx}")
+            bsc = rng.uniform(0.85, 1.35)
+            bcol = (68, 98, 56) if b_idx % 2 == 0 else (82, 110, 64)
+            byaw = rng.uniform(0, 6.28)
+            make_part(bm_bush, "BushBase", (2.8 * bsc, 1.6 * bsc, 2.5 * bsc), cframe_from_euler(bx, by + 0.65 * bsc, bz, 0.08, byaw, -0.08), bcol, "LeafyGrass", can_collide=False, cast_shadow=False, can_touch=False, can_query=False)
+            make_part(bm_bush, "BushCrown", (2.1 * bsc, 1.5 * bsc, 2.0 * bsc), cframe_from_euler(bx + 0.25 * bsc, by + 1.25 * bsc, bz - 0.18 * bsc, -0.14, byaw + 0.85, 0.12), bcol, "LeafyGrass", can_collide=False, cast_shadow=False, can_touch=False, can_query=False)
 
     # 4. Natural stepping stones at key path entrances (36 stones)
     step_groups = [
@@ -1073,7 +1135,7 @@ def build_world_details(world_root: ET.Element):
             continue
         shells_made += 1
         shm = make_model(dm, f"Shell_{shells_made}")
-        make_part(shm, "Shell", (0.55, 0.22, 0.58), cframe_from_euler(shx, shy + 0.12, shz, 0, rng.uniform(0, 6.28), 0), rng.choice(shell_cols), "SmoothPlastic", can_collide=False, cast_shadow=False, shape="Wedge")
+        make_part(shm, "Shell", (0.55, 0.22, 0.58), cframe_from_euler(shx, shy + 0.12, shz, 0, rng.uniform(0, 6.28), 0), rng.choice(shell_cols), "SmoothPlastic", can_collide=False, cast_shadow=False, shape="Wedge", can_touch=False, can_query=False)
 
     tide_pools = [(-97.5, 34.0), (-96.5, 43.0), (-97.5, 81.0), (-96.5, 89.0)]
     for tp_i, (tx, tz) in enumerate(tide_pools, start=1):
