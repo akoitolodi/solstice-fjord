@@ -676,11 +676,17 @@ def build_waterfall_and_camp(world_root: ET.Element):
 
     rx, ry, rz = 98.0, 16.0, 124.0
     make_part(pm, "CabinFoundation", (16.0, 1.4, 14.0), cframe_from_euler(rx, ry + 0.6, rz), (104, 108, 114), "Cobblestone")
+    make_part(pm, "CabinFloorPlanks", (12.2, 0.2, 10.8), cframe_from_euler(rx, ry + 1.40, rz), (152, 106, 68), "WoodPlanks")
     make_part(pm, "CabinWallN", (14.0, 8.0, 2.0), cframe_from_euler(rx, ry + 5.2, rz - 5.5), (124, 82, 52), "Wood")
     make_part(pm, "CabinWallS", (14.0, 8.0, 2.0), cframe_from_euler(rx, ry + 5.2, rz + 5.5), (124, 82, 52), "Wood")
     make_part(pm, "CabinWallE", (2.0, 8.0, 13.0), cframe_from_euler(rx + 6.0, ry + 5.2, rz), (124, 82, 52), "Wood")
-    make_part(pm, "CabinWallW", (2.0, 8.0, 13.0), cframe_from_euler(rx - 6.0, ry + 5.2, rz), (124, 82, 52), "Wood")
-    make_part(pm, "CabinGlowWindow", (0.3, 3.2, 4.6), cframe_from_euler(rx - 7.1, ry + 5.4, rz), (255, 206, 132), "Neon", cast_shadow=False)
+    make_part(pm, "CabinWallW_N", (2.0, 8.0, 4.0), cframe_from_euler(rx - 6.0, ry + 5.2, rz - 4.5), (124, 82, 52), "Wood")
+    make_part(pm, "CabinWallW_S", (2.0, 8.0, 4.0), cframe_from_euler(rx - 6.0, ry + 5.2, rz + 4.5), (124, 82, 52), "Wood")
+    make_part(pm, "CabinDoorHeader", (2.0, 1.4, 5.2), cframe_from_euler(rx - 6.0, ry + 8.5, rz), (112, 74, 46), "WoodPlanks")
+    make_part(pm, "CabinDoorStep", (2.2, 0.7, 5.2), cframe_from_euler(rx - 8.2, ry + 0.65, rz), (138, 94, 58), "WoodPlanks")
+    make_part(pm, "CabinGlowWindow", (4.6, 3.2, 0.3), cframe_from_euler(rx, ry + 5.4, rz + 6.6), (255, 206, 132), "Neon", cast_shadow=False)
+    make_part(pm, "CabinInteriorWindowN", (4.6, 3.2, 0.3), cframe_from_euler(rx, ry + 5.4, rz - 6.6), (255, 206, 132), "Neon", cast_shadow=False)
+    make_part(pm, "CabinHearthEmber", (1.2, 1.6, 2.8), cframe_from_euler(rx + 4.6, ry + 2.3, rz), (255, 178, 92), "Neon", can_collide=False, cast_shadow=False)
     make_part(pm, "CabinRoofL", (16.5, 2.0, 8.5), cframe_from_euler(rx, ry + 10.6, rz - 3.6, math.radians(-22), 0, 0), (88, 62, 46), "RoofShingles")
     make_part(pm, "CabinRoofR", (16.5, 2.0, 8.5), cframe_from_euler(rx, ry + 10.6, rz + 3.6, math.radians(22), 0, 0), (88, 62, 46), "RoofShingles")
     make_part(pm, "CabinChimney", (2.4, 12.0, 2.4), cframe_from_euler(rx + 4.5, ry + 7.5, rz - 3.5), (112, 116, 122), "Brick")
@@ -1381,7 +1387,7 @@ def build_place() -> str:
     add_prop(bloom_p, "bool", "Enabled", "true")
     add_prop(bloom_p, "float", "Intensity", "0.44")
     add_prop(bloom_p, "float", "Size", "26")
-    add_prop(bloom_p, "float", "Threshold", "1.05")
+    add_prop(bloom_p, "float", "Threshold", "1.18")
 
     _, cc_p = make_item(light_item, "ColorCorrectionEffect", "SolsticeGrading")
     add_prop(cc_p, "bool", "Enabled", "true")

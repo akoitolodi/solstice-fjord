@@ -12,6 +12,7 @@ local localPlayer = Players.LocalPlayer
 local Modules = ReplicatedStorage:WaitForChild("Modules", 15)
 local TerrainMath = require(Modules:WaitForChild("TerrainMath"))
 local SoundCatalog = require(Modules:WaitForChild("SoundCatalog"))
+local RewardCatalog = require(Modules:WaitForChild("RewardCatalog"))
 local InteractionRegistry = require(Modules:WaitForChild("InteractionRegistry"))
 local Remotes = InteractionRegistry.WaitForChildSafe(ReplicatedStorage, "Remotes", 15) :: Folder
 local fishingRemote = Remotes:WaitForChild("FishingAction") :: RemoteEvent
@@ -73,6 +74,9 @@ local function startCast(biome: string, targetWater: Vector3)
 	local waterY = TerrainMath.waterSurfaceAt(targetWater.X, targetWater.Z) or targetWater.Y
 	bobberPos = Vector3.new(targetWater.X, waterY, targetWater.Z)
 
+	local rodId = (InteractionRegistry.ClientState.equippedRod :: string?) or "CedarClassic"
+	local rodDef = RewardCatalog.FishingRodsById[rodId] or RewardCatalog.FishingRodsById.CedarClassic
+
 	local folder = Instance.new("Folder")
 	folder.Name = "LocalFishingRig"
 	folder.Parent = Workspace
@@ -81,8 +85,8 @@ local function startCast(biome: string, targetWater: Vector3)
 	local rod = Instance.new("Part")
 	rod.Name = "TimberRod"
 	rod.Size = Vector3.new(0.14, 0.14, 4.8)
-	rod.Color = Color3.fromRGB(132, 86, 52)
-	rod.Material = Enum.Material.Wood
+	rod.Color = rodDef.rodColor
+	rod.Material = rodDef.mat
 	rod.Anchored = true
 	rod.CanCollide = false
 	rod.CastShadow = false
@@ -98,7 +102,7 @@ local function startCast(biome: string, targetWater: Vector3)
 	bobber.Name = "Bobber"
 	bobber.Shape = Enum.PartType.Ball
 	bobber.Size = Vector3.new(0.75, 0.75, 0.75)
-	bobber.Color = Color3.fromRGB(236, 98, 72)
+	bobber.Color = rodDef.bobberColor
 	bobber.Material = Enum.Material.SmoothPlastic
 	bobber.Anchored = true
 	bobber.CanCollide = false

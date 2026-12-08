@@ -1906,6 +1906,12 @@ clientBus.Event:Connect(function(msg: any)
 		updateContextPill()
 	elseif msg.type == "ShowToast" and type(msg.title) == "string" then
 		showToast(msg.title, tostring(msg.subtitle or ""))
+	elseif msg.type == "OpenJournalCozyKit" then
+		activeTab = "Journal"
+		activeJournalTab = "Viewpoints"
+		setSheetVisible(true)
+		renderSheet()
+		updateContextPill()
 	end
 end)
 
