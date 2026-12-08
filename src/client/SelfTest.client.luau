@@ -9,13 +9,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
-local DEBUG = true
-local OWNER_USER_ID = 8574470392
-
 local localPlayer = Players.LocalPlayer
 local isStudio = RunService:IsStudio()
-local isOwner = (game.CreatorId > 0 and localPlayer.UserId == game.CreatorId) or (localPlayer.UserId == OWNER_USER_ID)
-if not (DEBUG and (isStudio or isOwner)) then
+if not isStudio then
 	return
 end
 

@@ -478,9 +478,11 @@ def validate_luau_and_contracts(xml_root: ET.Element):
     selftest_src = sources.get("SelfTest.client.luau", "")
     if not selftest_src:
         raise ValidationError("Missing src/client/SelfTest.client.luau")
-    for req_st in ("GetGuiObjectsAtPosition", "pcall(", "[SF-TEST]", "RunService:IsStudio()", "controls.ExitPhotoMode()"):
+    for req_st in ("GetGuiObjectsAtPosition", "pcall(", "[SF-TEST]", "RunService:IsStudio()", "controls.ExitPhotoMode()", "if not isStudio then"):
         if req_st not in selftest_src:
             raise ValidationError(f"SelfTest.client.luau missing '{req_st}'")
+    if "isStudio or isOwner" in selftest_src:
+        raise ValidationError("SelfTest.client.luau must be Studio-only (remove isOwner bypass)")
 
     # Round 2 Part B Atmosphere & Arrival Glide gates
     atmo_src = sources.get("AtmosphereClient.client.luau", "")
