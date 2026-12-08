@@ -264,28 +264,69 @@ function TerrainMath.trailDistanceAt(x: number, z: number): number
 	return minDist
 end
 
-function TerrainMath.surfaceMaterialAt(x: number, y: number, z: number): Enum.Material
+function TerrainMath.slopeAt(x: number, z: number): number
+	local hx = (TerrainMath.heightAt(x + 4, z) - TerrainMath.heightAt(x - 4, z)) / 8.0
+	local hz = (TerrainMath.heightAt(x, z + 4) - TerrainMath.heightAt(x, z - 4)) / 8.0
+	return math.sqrt(hx * hx + hz * hz)
+end
+
+function TerrainMath.surfaceMaterialAt(x: number, y: number, z: number, slopeOpt: number?): Enum.Material
 	local trailDist = TerrainMath.trailDistanceAt(x, z)
 	local tn = fbm2(x * 0.24, z * 0.24)
+	local slope = if slopeOpt ~= nil then slopeOpt else TerrainMath.slopeAt(x, z)
+	local noiseBig = fbm2(x * 0.45, z * 0.45)
+	local noiseDetail = fbm2(x * 1.9, z * 1.9)
+
+	-- Keep trails clearly readable across all elevations
+	if y >= 134.0 and trailDist < 3.8 + tn * 1.1 and y < 156.0 then
+		return Enum.Material.Slate
+	elseif y >= 56.0 and y < 134.0 and trailDist < 4.4 + tn * 1.3 then
+		return if tn > 0.05 then Enum.Material.Pebble else Enum.Material.Slate
+	elseif y > 2.2 and y < 56.0 and trailDist < 5.6 + tn * 1.4 then
+		if y <= 6.2 and x < -50.0 then
+			return if tn > 0.12 then Enum.Material.Pebble else Enum.Material.Sand
+		end
+		if trailDist < 3.4 + tn * 1.1 then
+			return Enum.Material.Pebble
+		end
+		return Enum.Material.Ground
+	end
+
+	-- Steep rock/slate cliffs never hold flat snow or lush grass
+	if (y >= 56.0 and slope > 0.55) or (y > 22.0 and slope > 0.72) then
+		return if noiseDetail < -0.10 then Enum.Material.Slate else Enum.Material.Rock
+	end
 
 	if y >= 134.0 then
-		if trailDist < 3.8 + tn * 1.1 and y < 156.0 then
-			return Enum.Material.Slate
-		end
 		local n = fbm2(x * 1.6, z * 1.6)
 		if y >= 156.0 and n > 0.22 then
 			return Enum.Material.Glacier
 		end
-		return Enum.Material.Snow
-	elseif y >= 72.0 then
-		if trailDist < 4.4 + tn * 1.3 then
-			return if tn > 0.05 then Enum.Material.Pebble else Enum.Material.Slate
-		end
-		local snowLine = 76.0 + fbm2(x, z) * 10.0
-		if y >= snowLine then
+		return if slope > 0.62 then Enum.Material.Rock else Enum.Material.Snow
+	elseif y >= 56.0 then
+		-- Gradual 40-to-60-stud rocky alpine & snow transition band biased toward flatter ground and ridges
+		local effY = y + noiseBig * 18.0 - slope * 26.0
+		if effY >= 104.0 then
 			return Enum.Material.Snow
+		elseif effY >= 82.0 then
+			if slope < 0.30 and noiseDetail > 0.10 then
+				return Enum.Material.Snow
+			elseif noiseDetail > -0.12 then
+				return Enum.Material.Slate
+			elseif noiseDetail > -0.32 then
+				return Enum.Material.Rock
+			end
+			return Enum.Material.Ground
+		elseif effY >= 62.0 then
+			if noiseDetail > 0.25 and slope < 0.35 then
+				return Enum.Material.LeafyGrass
+			elseif noiseDetail > 0.05 then
+				return Enum.Material.Ground
+			elseif noiseDetail > -0.22 then
+				return Enum.Material.Slate
+			end
+			return Enum.Material.Rock
 		end
-		return Enum.Material.Rock
 	end
 
 	local rcZ = TerrainMath.riverCenterZ(x)
@@ -299,29 +340,24 @@ function TerrainMath.surfaceMaterialAt(x: number, y: number, z: number): Enum.Ma
 		return Enum.Material.Basalt
 	end
 
-	if y > 2.2 and trailDist < 5.6 + tn * 1.4 then
-		if y <= 6.2 and x < -50.0 then
-			return if tn > 0.12 then Enum.Material.Pebble else Enum.Material.Sand
-		end
-		if trailDist < 3.4 + tn * 1.1 then
-			return Enum.Material.Pebble
-		end
-		return Enum.Material.Ground
-	end
-
 	if y <= 5.2 and x < -25.0 then
 		return Enum.Material.Sand
 	elseif y < 1.5 then
 		return Enum.Material.Ground
 	end
 
-	local n = fbm2(x * 1.8, z * 1.8)
-	if n > 0.18 then
+	-- Non-repeating domain-warped organic meadows (Grass, LeafyGrass, Ground & forest Mud)
+	local wx = x + fbm2(x * 0.3, z * 0.3) * 28.0
+	local wz = z + fbm2(z * 0.3, -x * 0.3) * 28.0
+	local patchVal = fbm2(wx * 1.35, wz * 1.35) + fbm2(x * 3.1, z * 3.1) * 0.28
+	if patchVal > 0.20 then
 		return Enum.Material.Grass
-	elseif n < -0.26 then
+	elseif patchVal > -0.14 then
+		return Enum.Material.LeafyGrass
+	elseif patchVal > -0.36 then
 		return Enum.Material.Ground
 	end
-	return Enum.Material.LeafyGrass
+	return Enum.Material.Mud
 end
 
 function TerrainMath.biomeNameAt(x: number, y: number, z: number): string

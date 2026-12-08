@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local WorldLayout = require(Modules:WaitForChild("WorldLayout"))
+local TerrainMath = require(Modules:WaitForChild("TerrainMath"))
 
 local WorldBuilder = {}
 
@@ -311,6 +312,96 @@ local function createWaterfallAndShoreFX(fxFolder: Instance)
 	surf.SpreadAngle = Vector2.new(30, 15)
 	surf.EmissionDirection = Enum.NormalId.Top
 	surf.Parent = surfAnchor
+
+	-- Subtle shoreline foam strips hugging cove sandbar, river canyon banks & waterfall lagoon rim
+	local foamFolder = Instance.new("Folder")
+	foamFolder.Name = "ShorelineFoam"
+	foamFolder.Parent = fxFolder
+
+	local stripIdx = 0
+	local function addFoamStrip(pos: Vector3, lenX: number, yaw: number, widthZ: number)
+		stripIdx += 1
+		local f = Instance.new("Part")
+		f.Name = "FoamStrip_" .. tostring(stripIdx)
+		f.Size = Vector3.new(lenX, 0.08, widthZ)
+		f.CFrame = CFrame.new(pos) * CFrame.Angles(0, yaw, 0)
+		f.Anchored = true
+		f.CanCollide = false
+		f.CanTouch = false
+		f.CanQuery = false
+		f.CastShadow = false
+		f.Material = Enum.Material.SmoothPlastic
+		f.Color = Color3.fromRGB(238, 244, 248)
+		f.Transparency = 0.58
+		f:SetAttribute("SmoothHide", (stripIdx % 2 == 0))
+		f.Parent = foamFolder
+	end
+
+	-- 1) Golden Cove Beach shoreline points (scan x=-112..-74 across z=18..94)
+	local covePts: { Vector3 } = {}
+	for iz = 0, 12 do
+		local z = 18 + iz * 6.4
+		local edgeX: number? = nil
+		for x = -112, -74, 1.5 do
+			if TerrainMath.heightAt(x, z) >= 0 then
+				edgeX = x
+				break
+			end
+		end
+		if edgeX then
+			table.insert(covePts, Vector3.new(edgeX - 0.6, 0.08, z))
+		end
+	end
+	for i = 1, #covePts - 1 do
+		local a, b = covePts[i], covePts[i + 1]
+		local mid = (a + b) * 0.5
+		local d = b - a
+		local yaw = math.atan2(-d.Z, d.X)
+		addFoamStrip(mid, d.Magnitude + 0.6, yaw, 1.45)
+	end
+
+	-- 2) River canyon north & south banks
+	for _, rx in ipairs({ -50, -30, -10, 10, 34, 58, 84 }) do
+		local rcZ = TerrainMath.riverCenterZ(rx)
+		local rHW = TerrainMath.riverHalfWidth(rx)
+		local rcZNext = TerrainMath.riverCenterZ(rx + 6)
+		local slopeYaw = math.atan2(-(rcZNext - rcZ), 6)
+		for _, dirZ in ipairs({ -1, 1 }) do
+			local startZ = rcZ + dirZ * (rHW - 5.0)
+			local edgeZ: number? = nil
+			for step = 0, 12 do
+				local tz = startZ + dirZ * step * 1.4
+				if TerrainMath.heightAt(rx, tz) >= 0 then
+					edgeZ = tz - dirZ * 0.5
+					break
+				end
+			end
+			if edgeZ then
+				addFoamStrip(Vector3.new(rx, 0.08, edgeZ), 13.5, slopeYaw, 1.25)
+			end
+		end
+	end
+
+	-- 3) Emerald Waterfall lagoon rim (158, 18.08, -10)
+	for aIdx = 0, 7 do
+		local ang = -0.35 + aIdx * 0.42
+		local cosA, sinA = math.cos(ang), math.sin(ang)
+		local edgeR: number? = nil
+		for rad = 14, 28, 1.2 do
+			local lx = 158 + cosA * rad
+			local lz = -10 + sinA * rad
+			if TerrainMath.heightAt(lx, lz) >= TerrainMath.WATERFALL_POOL_WATER_Y then
+				edgeR = rad - 0.5
+				break
+			end
+		end
+		if edgeR then
+			local lx = 158 + cosA * edgeR
+			local lz = -10 + sinA * edgeR
+			local yaw = math.atan2(-cosA, -sinA)
+			addFoamStrip(Vector3.new(lx, TerrainMath.WATERFALL_POOL_WATER_Y + 0.08, lz), 7.2, yaw, 1.2)
+		end
+	end
 end
 
 local function createHotSpringSteam(fxFolder: Instance)

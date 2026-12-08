@@ -71,12 +71,20 @@ local photoFilterId = "Natural"
 local lastSeasonApplyClock = -10
 local lastAppliedSeasonDisplay = "Summer"
 
--- Cache world emitters for Graphics tier scaling
+-- Cache world emitters & shoreline foam strips for Graphics tier scaling
 local emitterBaseRates: { [ParticleEmitter]: number } = {}
+local shorelineFoamStrips: { { part: BasePart, smoothHide: boolean, phase: number } } = {}
 local function registerFxEmitters(container: Instance)
+	table.clear(shorelineFoamStrips)
 	for _, d in ipairs(container:GetDescendants()) do
 		if d:IsA("ParticleEmitter") then
 			emitterBaseRates[d] = d.Rate
+		elseif d:IsA("BasePart") and string.find(d.Name, "^FoamStrip_") then
+			table.insert(shorelineFoamStrips, {
+				part = d,
+				smoothHide = (d:GetAttribute("SmoothHide") == true),
+				phase = (#shorelineFoamStrips + 1) * 0.65,
+			})
 		end
 	end
 end
@@ -86,7 +94,9 @@ if fxFolder then
 end
 Workspace.ChildAdded:Connect(function(ch: Instance)
 	if ch.Name == "SolsticeDynamicFX" then
-		registerFxEmitters(ch)
+		task.defer(function()
+			registerFxEmitters(ch)
+		end)
 	end
 end)
 
@@ -742,6 +752,21 @@ RunService.RenderStepped:Connect(function(dt: number)
 			if bl.Parent then
 				bl.Brightness = bBright
 				bl.Range = bRange
+			end
+		end
+		local foamCol = Color3.fromRGB(238, 244, 248):Lerp(Color3.fromRGB(154, 170, 194), nightFactor)
+		local foamNightFade = nightFactor * 0.20
+		for _, item in ipairs(shorelineFoamStrips) do
+			local fp = item.part
+			if fp.Parent then
+				if isSmoothTier and item.smoothHide then
+					fp.Transparency = 1
+				elseif (fp.Position - refPos).Magnitude > 165 then
+					fp.Transparency = 1
+				else
+					fp.Color = foamCol
+					fp.Transparency = math.clamp(0.54 + foamNightFade + 0.12 * math.sin(now * 1.4 + item.phase), 0.44, 0.92)
+				end
 			end
 		end
 	end

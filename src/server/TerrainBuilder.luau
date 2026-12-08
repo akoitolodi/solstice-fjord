@@ -45,21 +45,26 @@ local function buildChunk(terrain: Terrain, x0: number, z0: number)
 
 	local minH = math.huge
 	local maxSurf = -math.huge
-	for ix = 1, nx do
+	local hGrid: { { number } } = {}
+	for ix = 0, nx + 1 do
+		hGrid[ix] = {}
 		local wx = x0 + (ix - 0.5) * VOXEL
-		for iz = 1, nz do
+		for iz = 0, nz + 1 do
 			local wz = z0 + (iz - 0.5) * VOXEL
 			local h = TerrainMath.heightAt(wx, wz)
-			local wy = TerrainMath.waterSurfaceAt(wx, wz)
-			if h < minH then
-				minH = h
-			end
-			local top = h
-			if wy and wy > top then
-				top = wy
-			end
-			if top > maxSurf then
-				maxSurf = top
+			hGrid[ix][iz] = h
+			if ix >= 1 and ix <= nx and iz >= 1 and iz <= nz then
+				local wy = TerrainMath.waterSurfaceAt(wx, wz)
+				if h < minH then
+					minH = h
+				end
+				local top = h
+				if wy and wy > top then
+					top = wy
+				end
+				if top > maxSurf then
+					maxSurf = top
+				end
 			end
 		end
 	end
@@ -78,13 +83,18 @@ local function buildChunk(terrain: Terrain, x0: number, z0: number)
 
 	for ix = 1, size.X do
 		local wx = origin.X + (ix - 0.5) * VOXEL
+		local gx = math.clamp(ix, 1, nx)
 		mats[ix] = mats[ix] or {}
 		occs[ix] = occs[ix] or {}
 		for iz = 1, size.Z do
 			local wz = origin.Z + (iz - 0.5) * VOXEL
-			local surfY = TerrainMath.heightAt(wx, wz)
+			local gz = math.clamp(iz, 1, nz)
+			local surfY = hGrid[gx][gz]
+			local hx = (hGrid[gx + 1][gz] - hGrid[gx - 1][gz]) / (2 * VOXEL)
+			local hz = (hGrid[gx][gz + 1] - hGrid[gx][gz - 1]) / (2 * VOXEL)
+			local slope = math.sqrt(hx * hx + hz * hz)
 			local waterY = TerrainMath.waterSurfaceAt(wx, wz)
-			local surfMat = TerrainMath.surfaceMaterialAt(wx, surfY, wz)
+			local surfMat = TerrainMath.surfaceMaterialAt(wx, surfY, wz, slope)
 
 			for iy = 1, size.Y do
 				local cellBottom = origin.Y + (iy - 1) * VOXEL
