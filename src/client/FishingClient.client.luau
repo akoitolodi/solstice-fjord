@@ -9,12 +9,15 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local localPlayer = Players.LocalPlayer
-local Modules = ReplicatedStorage:WaitForChild("Modules")
+local Modules = ReplicatedStorage:WaitForChild("Modules", 15)
 local TerrainMath = require(Modules:WaitForChild("TerrainMath"))
 local SoundCatalog = require(Modules:WaitForChild("SoundCatalog"))
-local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local InteractionRegistry = require(Modules:WaitForChild("InteractionRegistry"))
+local Remotes = InteractionRegistry.WaitForChildSafe(ReplicatedStorage, "Remotes", 15) :: Folder
 local fishingRemote = Remotes:WaitForChild("FishingAction") :: RemoteEvent
-local clientBus = ReplicatedStorage:WaitForChild("ClientBus") :: BindableEvent
+local clientBus = InteractionRegistry.WaitForChildSafe(ReplicatedStorage, "ClientBus", 15) :: BindableEvent
+
+InteractionRegistry.RegisterClientRemote(fishingRemote, "FishingClient")
 
 local state: "Idle" | "Waiting" | "Bite" = "Idle"
 local activeBiome = "River"
@@ -142,9 +145,16 @@ fishingRemote.OnClientEvent:Connect(function(msg: any)
 				SoundCatalog.PlayOneShot("FishingBite", bobberPart, 1.0)
 			end
 		end
-	elseif msg.action == "Caught" or msg.action == "CalmSlip" or msg.action == "EarlyReel" or msg.action == "Cancel" then
+	elseif msg.action == "Caught" or msg.action == "CalmSlip" or msg.action == "EarlyReel" or msg.action == "Cancel" or msg.action == "Error" then
 		if msg.action == "Caught" and bobberPart then
 			SoundCatalog.PlayOneShot("WaterSplash", bobberPart, 1.0)
+		elseif msg.action == "CalmSlip" then
+			clientBus:Fire({ type = "ShowToast", title = "Fish Slipped Away", subtitle = "Cast again whenever you're ready" })
+		elseif msg.action == "EarlyReel" then
+			clientBus:Fire({ type = "ShowToast", title = "Reeled Early", subtitle = "Wait for the bobber dip & chime before reeling" })
+		elseif msg.action == "Error" then
+			warn("[SolsticeFjord][FishingAction]", tostring(msg.reason))
+			clientBus:Fire({ type = "ShowToast", title = "Fishing", subtitle = tostring(msg.reason or "Action could not complete") })
 		end
 		state = "Idle"
 		cleanupRig()

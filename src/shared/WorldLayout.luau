@@ -33,6 +33,7 @@ export type FishingSpotDef = {
 	biome: "Ocean" | "River" | "Waterfall",
 	position: Vector3,
 	waterTarget: Vector3,
+	promptRadius: number?,
 }
 
 export type CampfireDef = {
@@ -191,7 +192,7 @@ WorldLayout.BoatDocks = {
 	{
 		id = "RiverGorgeDock",
 		name = "Lower Gorge Kayak Dock",
-		promptPos = Vector3.new(98, 3.6, 22),
+		promptPos = Vector3.new(98, 4.2, 16),
 		spawnCFrame = CFrame.lookAt(Vector3.new(92, 0.35, -2), Vector3.new(0, 0.35, 0)),
 		waterY = 0.0,
 	},
@@ -202,44 +203,48 @@ WorldLayout.FishingSpots = {
 		id = "BridgeWestBalcony",
 		name = "Bridge West Balcony",
 		biome = "River",
-		position = Vector3.new(-8, 34.4, 0),
+		position = Vector3.new(-10.5, 35.6, 0),
 		waterTarget = Vector3.new(-24, 0, 0),
+		promptRadius = 8.5,
 	},
 	{
 		id = "BridgeEastBalcony",
 		name = "Bridge East Balcony",
 		biome = "River",
-		position = Vector3.new(8, 34.4, 0),
+		position = Vector3.new(10.5, 35.6, 0),
 		waterTarget = Vector3.new(24, 0, 0),
+		promptRadius = 8.5,
 	},
 	{
 		id = "GoldenCovePierEnd",
 		name = "Golden Cove Pier End",
 		biome = "Ocean",
-		position = Vector3.new(-168, 4.5, 56),
+		position = Vector3.new(-168, 6.0, 56),
 		waterTarget = Vector3.new(-188, 0, 56),
+		promptRadius = 11,
 	},
 	{
 		id = "WaterfallBasinShore",
 		name = "Emerald Lagoon Ledge",
 		biome = "Waterfall",
-		position = Vector3.new(146, 19.6, 14),
+		position = Vector3.new(146, 21.0, 14),
 		waterTarget = Vector3.new(152, 18.0, -4),
+		promptRadius = 11,
 	},
 } :: { FishingSpotDef }
 
 WorldLayout.GliderPad = {
 	id = "SummitLaunchDeck",
 	name = "Summit Hang-Glider Ramp",
-	position = Vector3.new(150, 163.2, -264),
+	position = Vector3.new(150, 165.0, -264),
 	launchCFrame = CFrame.lookAt(Vector3.new(144, 169.0, -261), Vector3.new(0, 105, -90)),
 }
 
 WorldLayout.Campfires = {
 	{ id = "PineCampFire", name = "Pine Camp Bonfire", position = Vector3.new(82, 16.4, 114) },
 	{ id = "CoveDriftwoodFire", name = "Golden Cove Fire", position = Vector3.new(-92, 3.6, 70) },
-	{ id = "TimberlineBrazier", name = "Timberline Brazier", position = Vector3.new(-38, 74.4, -148) },
-	{ id = "FrostpeakHearth", name = "Frostpeak Lodge Hearth", position = Vector3.new(70, 118.4, -222) },
+	{ id = "TimberlineBrazier", name = "Timberline Brazier", position = Vector3.new(-38, 75.2, -148) },
+	{ id = "FrostpeakHearth", name = "Frostpeak Lodge Hearth", position = Vector3.new(70, 119.8, -222) },
 } :: { CampfireDef }
 
 return WorldLayout

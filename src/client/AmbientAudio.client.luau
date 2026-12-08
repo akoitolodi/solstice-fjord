@@ -9,15 +9,19 @@ local SoundService = game:GetService("SoundService")
 local Workspace = game:GetService("Workspace")
 
 local localPlayer = Players.LocalPlayer
-local Modules = ReplicatedStorage:WaitForChild("Modules")
+local Modules = ReplicatedStorage:WaitForChild("Modules", 15)
 local GameConfig = require(Modules:WaitForChild("GameConfig"))
 local WorldLayout = require(Modules:WaitForChild("WorldLayout"))
 local TerrainMath = require(Modules:WaitForChild("TerrainMath"))
 local SoundCatalog = require(Modules:WaitForChild("SoundCatalog"))
-local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local InteractionRegistry = require(Modules:WaitForChild("InteractionRegistry"))
+local Remotes = InteractionRegistry.WaitForChildSafe(ReplicatedStorage, "Remotes", 15) :: Folder
 local dataSyncRemote = Remotes:WaitForChild("DataSync") :: RemoteEvent
 local toastRemote = Remotes:WaitForChild("WorldToast") :: RemoteEvent
-local clientBus = ReplicatedStorage:WaitForChild("ClientBus") :: BindableEvent
+local clientBus = InteractionRegistry.WaitForChildSafe(ReplicatedStorage, "ClientBus", 15) :: BindableEvent
+
+InteractionRegistry.RegisterClientRemote(dataSyncRemote, "AmbientAudio")
+InteractionRegistry.RegisterClientRemote(toastRemote, "AmbientAudio")
 
 local audioFolder = Instance.new("Folder")
 audioFolder.Name = "SolsticeAmbientAudio"

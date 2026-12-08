@@ -8,12 +8,16 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local localPlayer = Players.LocalPlayer
-local Modules = ReplicatedStorage:WaitForChild("Modules")
+local Modules = ReplicatedStorage:WaitForChild("Modules", 15)
 local TerrainMath = require(Modules:WaitForChild("TerrainMath"))
-local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local InteractionRegistry = require(Modules:WaitForChild("InteractionRegistry"))
+local Remotes = InteractionRegistry.WaitForChildSafe(ReplicatedStorage, "Remotes", 15) :: Folder
 local boatRemote = Remotes:WaitForChild("BoatRequest") :: RemoteEvent
 local gliderRemote = Remotes:WaitForChild("GliderAction") :: RemoteEvent
-local clientBus = ReplicatedStorage:WaitForChild("ClientBus") :: BindableEvent
+local clientBus = InteractionRegistry.WaitForChildSafe(ReplicatedStorage, "ClientBus", 15) :: BindableEvent
+
+InteractionRegistry.RegisterClientRemote(boatRemote, "TraversalClient")
+InteractionRegistry.RegisterClientRemote(gliderRemote, "TraversalClient")
 
 local currentContext: string = "None"
 local glideStartClock = 0
@@ -149,6 +153,25 @@ local function setupGliderMovers(root: BasePart)
 	gliderAlignOri = ao
 end
 
+boatRemote.OnClientEvent:Connect(function(msg: any)
+	if type(msg) == "table" and msg.ok == false then
+		warn("[SolsticeFjord][BoatRequest]", tostring(msg.reason))
+		clientBus:Fire({ type = "ShowToast", title = "Kayak", subtitle = tostring(msg.reason or "Unable to use kayak") })
+	end
+end)
+
+gliderRemote.OnClientEvent:Connect(function(msg: any)
+	if type(msg) ~= "table" then
+		return
+	end
+	if msg.ok == false then
+		warn("[SolsticeFjord][GliderAction]", tostring(msg.reason))
+		clientBus:Fire({ type = "ShowToast", title = "Hang-Glider", subtitle = tostring(msg.reason or "Unable to use glider") })
+	elseif msg.active == false then
+		cleanupGliderMovers()
+	end
+end)
+
 clientBus.Event:Connect(function(msg: any)
 	if type(msg) ~= "table" then
 		return
@@ -165,6 +188,9 @@ clientBus.Event:Connect(function(msg: any)
 			local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
 			if hum then
 				hum.Sit = false
+			else
+				warn("[SolsticeFjord][TraversalClient] Cannot stand up: Humanoid missing")
+				clientBus:Fire({ type = "ShowToast", title = "Seat", subtitle = "Character not ready yet" })
 			end
 		end
 	end

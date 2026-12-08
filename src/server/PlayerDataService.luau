@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local GameConfig = require(Modules:WaitForChild("GameConfig"))
+local InteractionRegistry = require(Modules:WaitForChild("InteractionRegistry"))
 
 local PlayerDataService = {}
 
@@ -34,6 +35,7 @@ export type PlayerProfile = {
 local profiles: { [Player]: PlayerProfile } = {}
 local dirty: { [Player]: boolean } = {}
 local dataSyncRemote: RemoteEvent? = nil
+local prefRemote: RemoteEvent? = nil
 
 local function deepCopy(tbl: any): any
 	if type(tbl) ~= "table" then
@@ -181,43 +183,90 @@ function PlayerDataService.RecordCatch(player: Player, fishId: string, weightKg:
 	return isFirst, isNewRecord
 end
 
-function PlayerDataService.UpdatePreferences(player: Player, delta: any)
+function PlayerDataService.UpdatePreferences(player: Player, delta: any): (boolean, string?)
 	if type(delta) ~= "table" then
-		return
+		return false, "Invalid preference payload"
 	end
 	local prof = PlayerDataService.GetProfile(player)
-	if type(delta.atmosphere) == "string" and GameConfig.AtmospherePresets[delta.atmosphere] then
-		prof.preferences.atmosphere = delta.atmosphere
+	local changed = false
+	if delta.atmosphere ~= nil then
+		if type(delta.atmosphere) == "string" and GameConfig.AtmospherePresets[delta.atmosphere] then
+			prof.preferences.atmosphere = delta.atmosphere
+			changed = true
+		else
+			return false, "Unknown sky preset"
+		end
 	end
-	if type(delta.season) == "string" and GameConfig.Seasons[delta.season] then
-		prof.preferences.season = delta.season
+	if delta.season ~= nil then
+		if type(delta.season) == "string" and GameConfig.Seasons[delta.season] then
+			prof.preferences.season = delta.season
+			changed = true
+		else
+			return false, "Unknown season"
+		end
 	end
-	if type(delta.weather) == "string" and GameConfig.WeatherLabels[delta.weather] then
-		prof.preferences.weather = delta.weather
+	if delta.weather ~= nil then
+		if type(delta.weather) == "string" and GameConfig.WeatherLabels[delta.weather] then
+			prof.preferences.weather = delta.weather
+			changed = true
+		else
+			return false, "Unknown weather overlay"
+		end
 	end
-	if type(delta.graphics) == "string" and GameConfig.GraphicsTiers[delta.graphics] then
-		prof.preferences.graphics = delta.graphics
+	if delta.graphics ~= nil then
+		if type(delta.graphics) == "string" and GameConfig.GraphicsTiers[delta.graphics] then
+			prof.preferences.graphics = delta.graphics
+			changed = true
+		else
+			return false, "Unknown graphics preset"
+		end
 	end
-	if type(delta.audioMuted) == "boolean" then
-		prof.preferences.audioMuted = delta.audioMuted
+	if delta.audioMuted ~= nil then
+		if type(delta.audioMuted) == "boolean" then
+			prof.preferences.audioMuted = delta.audioMuted
+			changed = true
+		else
+			return false, "Invalid mute flag"
+		end
 	end
-	if type(delta.audio) == "table" then
+	if delta.audio ~= nil then
+		if type(delta.audio) ~= "table" then
+			return false, "Invalid audio payload"
+		end
 		for ch, vol in pairs(delta.audio) do
 			if prof.preferences.audio[ch] ~= nil and type(vol) == "number" then
 				prof.preferences.audio[ch] = math.clamp(vol, 0, 1)
+				changed = true
+			else
+				return false, "Invalid audio channel"
 			end
 		end
 	end
+	if not changed then
+		return false, "No valid preference fields supplied"
+	end
 	dirty[player] = true
+	return true, nil
 end
 
 function PlayerDataService.Init(remotesFolder: Folder)
 	dataSyncRemote = remotesFolder:WaitForChild("DataSync") :: RemoteEvent
-	local prefRemote = remotesFolder:WaitForChild("PreferenceUpdate") :: RemoteEvent
-
-	prefRemote.OnServerEvent:Connect(function(player: Player, delta: any)
-		PlayerDataService.UpdatePreferences(player, delta)
-	end)
+	prefRemote = remotesFolder:WaitForChild("PreferenceUpdate") :: RemoteEvent
+	if dataSyncRemote then
+		InteractionRegistry.RegisterServerRemote(dataSyncRemote, "PlayerDataService")
+		dataSyncRemote.OnServerEvent:Connect(function(player: Player)
+			PlayerDataService.SyncPlayer(player)
+		end)
+	end
+	if prefRemote then
+		InteractionRegistry.RegisterServerRemote(prefRemote, "PlayerDataService")
+		prefRemote.OnServerEvent:Connect(function(player: Player, delta: any)
+			local ok, reason = PlayerDataService.UpdatePreferences(player, delta)
+			if prefRemote then
+				prefRemote:FireClient(player, { ok = ok, reason = reason })
+			end
+		end)
+	end
 
 	Players.PlayerAdded:Connect(function(player: Player)
 		PlayerDataService.LoadPlayer(player)

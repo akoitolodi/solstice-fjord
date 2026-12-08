@@ -9,6 +9,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Modules = ReplicatedStorage:WaitForChild("Modules")
 local WorldLayout = require(Modules:WaitForChild("WorldLayout"))
 local FishCatalog = require(Modules:WaitForChild("FishCatalog"))
+local InteractionRegistry = require(Modules:WaitForChild("InteractionRegistry"))
 
 local PlayerDataService = require(script.Parent:WaitForChild("PlayerDataService"))
 
@@ -22,6 +23,8 @@ local fishingCounter = 0
 local toastRemote: RemoteEvent
 local fishingRemote: RemoteEvent
 local gliderRemote: RemoteEvent
+local fastTravelRemote: RemoteEvent
+local boatRemote: RemoteEvent
 
 local function removeGlider(character: Model?)
 	if not character then
@@ -160,12 +163,14 @@ function ActivityService.LaunchKayakForPlayer(player: Player, dockId: string)
 		end
 	end
 	if not dockDef then
+		boatRemote:FireClient(player, { ok = false, reason = "Unknown kayak dock" })
 		return
 	end
 
 	local character = player.Character
 	local hum = if character then character:FindFirstChildOfClass("Humanoid") else nil
 	if not character or not hum or hum.Health <= 0 then
+		boatRemote:FireClient(player, { ok = false, reason = "Character not ready" })
 		return
 	end
 
@@ -183,6 +188,7 @@ function ActivityService.LaunchKayakForPlayer(player: Player, dockId: string)
 		end)
 	end
 
+	boatRemote:FireClient(player, { ok = true, action = "Spawn", dockId = dockId })
 	toastRemote:FireClient(player, {
 		title = "Kayak Launched",
 		subtitle = "Move with thumbstick or WASD · Tap Exit when ready",
@@ -195,6 +201,7 @@ function ActivityService.LaunchGliderFromPad(player: Player)
 	local root = if character then character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 	local hum = if character then character:FindFirstChildOfClass("Humanoid") else nil
 	if not character or not root or not hum then
+		gliderRemote:FireClient(player, { ok = false, active = false, reason = "Character not ready" })
 		return
 	end
 	removeKayak(player)
@@ -205,7 +212,7 @@ function ActivityService.LaunchGliderFromPad(player: Player)
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.CFrame = WorldLayout.GliderPad.launchCFrame
 	createGliderWing(character)
-	gliderRemote:FireClient(player, { active = true })
+	gliderRemote:FireClient(player, { ok = true, active = true })
 	toastRemote:FireClient(player, {
 		title = "Alpine Hang-Glider",
 		subtitle = "Steer left or right to bank gently over Solstice Fjord",
@@ -217,20 +224,41 @@ function ActivityService.Init(remotesFolder: Folder)
 	toastRemote = remotesFolder:WaitForChild("WorldToast") :: RemoteEvent
 	fishingRemote = remotesFolder:WaitForChild("FishingAction") :: RemoteEvent
 	gliderRemote = remotesFolder:WaitForChild("GliderAction") :: RemoteEvent
-	local fastTravelRemote = remotesFolder:WaitForChild("FastTravelRequest") :: RemoteEvent
-	local boatRemote = remotesFolder:WaitForChild("BoatRequest") :: RemoteEvent
+	fastTravelRemote = remotesFolder:WaitForChild("FastTravelRequest") :: RemoteEvent
+	boatRemote = remotesFolder:WaitForChild("BoatRequest") :: RemoteEvent
+
+	InteractionRegistry.RegisterServerRemote(toastRemote, "ActivityService")
+	InteractionRegistry.RegisterServerRemote(fishingRemote, "ActivityService")
+	InteractionRegistry.RegisterServerRemote(gliderRemote, "ActivityService")
+	InteractionRegistry.RegisterServerRemote(fastTravelRemote, "ActivityService")
+	InteractionRegistry.RegisterServerRemote(boatRemote, "ActivityService")
+
+	local lastClientLog: { [Player]: number } = {}
+	toastRemote.OnServerEvent:Connect(function(player: Player, payload: any)
+		local now = os.clock()
+		if lastClientLog[player] and now - lastClientLog[player] < 0.5 then
+			return
+		end
+		lastClientLog[player] = now
+		if type(payload) == "table" and type(payload.message) == "string" then
+			warn("[SolsticeFjord][ClientReport]", player.Name, tostring(payload.context or ""), payload.message)
+		end
+	end)
 
 	-- Fast Travel handler
 	fastTravelRemote.OnServerEvent:Connect(function(player: Player, landmarkId: any)
 		if type(landmarkId) ~= "string" then
+			fastTravelRemote:FireClient(player, { ok = false, reason = "Invalid destination" })
 			return
 		end
 		local lm = WorldLayout.LandmarkById[landmarkId]
 		if not lm then
+			fastTravelRemote:FireClient(player, { ok = false, reason = "Unknown destination" })
 			return
 		end
 		local now = os.clock()
 		if lastTeleport[player] and now - lastTeleport[player] < 1.2 then
+			fastTravelRemote:FireClient(player, { ok = false, reason = "Wait a moment before traveling again" })
 			return
 		end
 		lastTeleport[player] = now
@@ -239,6 +267,7 @@ function ActivityService.Init(remotesFolder: Folder)
 		local root = if character then character:FindFirstChild("HumanoidRootPart") :: BasePart? else nil
 		local hum = if character then character:FindFirstChildOfClass("Humanoid") else nil
 		if not character or not root or not hum then
+			fastTravelRemote:FireClient(player, { ok = false, reason = "Character not ready yet" })
 			return
 		end
 
@@ -257,6 +286,7 @@ function ActivityService.Init(remotesFolder: Folder)
 		root.CFrame = CFrame.lookAt(lm.fastTravelPos, lm.fastTravelLookAt)
 
 		local isNew = PlayerDataService.RecordDiscovery(player, lm.id)
+		fastTravelRemote:FireClient(player, { ok = true, landmarkId = lm.id })
 		toastRemote:FireClient(player, {
 			title = if isNew then "Viewpoint Discovered" else "Arrived",
 			subtitle = lm.name .. " · " .. tostring(lm.elevationMeters) .. "m",
@@ -267,6 +297,7 @@ function ActivityService.Init(remotesFolder: Folder)
 	-- Boat request handler (Exit / Stow / Launch)
 	boatRemote.OnServerEvent:Connect(function(player: Player, payload: any)
 		if type(payload) ~= "table" then
+			boatRemote:FireClient(player, { ok = false, reason = "Invalid kayak request" })
 			return
 		end
 		if payload.action == "Exit" then
@@ -282,14 +313,18 @@ function ActivityService.Init(remotesFolder: Folder)
 			task.delay(0.3, function()
 				removeKayak(player)
 			end)
+			boatRemote:FireClient(player, { ok = true, action = "Exit" })
 		elseif payload.action == "Spawn" and type(payload.dockId) == "string" then
 			ActivityService.LaunchKayakForPlayer(player, payload.dockId)
+		else
+			boatRemote:FireClient(player, { ok = false, reason = "Unknown kayak action" })
 		end
 	end)
 
 	-- Cozy Fishing handler
 	fishingRemote.OnServerEvent:Connect(function(player: Player, payload: any)
 		if type(payload) ~= "table" then
+			fishingRemote:FireClient(player, { action = "Error", reason = "Invalid fishing payload" })
 			return
 		end
 		local act = payload.action
@@ -317,6 +352,7 @@ function ActivityService.Init(remotesFolder: Folder)
 		elseif act == "Reel" then
 			local st = fishingState[player]
 			if not st then
+				fishingRemote:FireClient(player, { action = "EarlyReel" })
 				return
 			end
 			if st.state ~= "Bite" then
@@ -344,26 +380,32 @@ function ActivityService.Init(remotesFolder: Folder)
 			})
 		elseif act == "Cancel" then
 			fishingState[player] = nil
+		else
+			fishingRemote:FireClient(player, { action = "Error", reason = "Unknown fishing command" })
 		end
 	end)
 
 	-- Glider handler
 	gliderRemote.OnServerEvent:Connect(function(player: Player, payload: any)
 		if type(payload) ~= "table" then
+			gliderRemote:FireClient(player, { ok = false, active = false, reason = "Invalid glider request" })
 			return
 		end
 		local character = player.Character
 		if not character then
+			gliderRemote:FireClient(player, { ok = false, active = false, reason = "Character not ready" })
 			return
 		end
 		if payload.action == "Deploy" then
 			removeKayak(player)
 			fishingState[player] = nil
 			createGliderWing(character)
-			gliderRemote:FireClient(player, { active = true })
+			gliderRemote:FireClient(player, { ok = true, active = true })
 		elseif payload.action == "Stow" then
 			removeGlider(character)
-			gliderRemote:FireClient(player, { active = false })
+			gliderRemote:FireClient(player, { ok = true, active = false })
+		else
+			gliderRemote:FireClient(player, { ok = false, active = false, reason = "Unknown glider action" })
 		end
 	end)
 
@@ -374,6 +416,7 @@ function ActivityService.Init(remotesFolder: Folder)
 		fishingState[player] = nil
 		lastTeleport[player] = nil
 		lastBoundaryToast[player] = nil
+		lastClientLog[player] = nil
 	end)
 
 	local function bindCharacter(player: Player, char: Model)
@@ -396,6 +439,14 @@ function ActivityService.Init(remotesFolder: Folder)
 			bindCharacter(player, char)
 		end)
 	end)
+	for _, existing in ipairs(Players:GetPlayers()) do
+		if existing.Character then
+			bindCharacter(existing, existing.Character)
+		end
+		existing.CharacterAdded:Connect(function(char: Model)
+			bindCharacter(existing, char)
+		end)
+	end
 
 	-- Passive Viewpoint Discovery Loop (every 1.0s)
 	task.spawn(function()

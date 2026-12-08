@@ -16,18 +16,24 @@ local Workspace = game:GetService("Workspace")
 local localPlayer = Players.LocalPlayer
 local playerGui = localPlayer:WaitForChild("PlayerGui") :: PlayerGui
 
-local Modules = ReplicatedStorage:WaitForChild("Modules")
+local Modules = ReplicatedStorage:WaitForChild("Modules", 15)
 local GameConfig = require(Modules:WaitForChild("GameConfig"))
 local WorldLayout = require(Modules:WaitForChild("WorldLayout"))
 local TerrainMath = require(Modules:WaitForChild("TerrainMath"))
 local FishCatalog = require(Modules:WaitForChild("FishCatalog"))
+local InteractionRegistry = require(Modules:WaitForChild("InteractionRegistry"))
 
-local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local Remotes = InteractionRegistry.WaitForChildSafe(ReplicatedStorage, "Remotes", 15) :: Folder
 local dataSyncRemote = Remotes:WaitForChild("DataSync") :: RemoteEvent
 local prefRemote = Remotes:WaitForChild("PreferenceUpdate") :: RemoteEvent
 local fastTravelRemote = Remotes:WaitForChild("FastTravelRequest") :: RemoteEvent
 local toastRemote = Remotes:WaitForChild("WorldToast") :: RemoteEvent
-local clientBus = ReplicatedStorage:WaitForChild("ClientBus") :: BindableEvent
+local clientBus = InteractionRegistry.WaitForChildSafe(ReplicatedStorage, "ClientBus", 15) :: BindableEvent
+
+InteractionRegistry.RegisterClientRemote(dataSyncRemote, "GlassHUD")
+InteractionRegistry.RegisterClientRemote(prefRemote, "GlassHUD")
+InteractionRegistry.RegisterClientRemote(fastTravelRemote, "GlassHUD")
+InteractionRegistry.RegisterClientRemote(toastRemote, "GlassHUD")
 
 -- Refined Smoked-Glass Editorial Palette
 local C_GLASS = Color3.fromRGB(16, 18, 24)
@@ -104,6 +110,7 @@ end
 local function makeLabel(parent: Instance, text: string, sizePx: number, bold: boolean, color: Color3?, z: number?): TextLabel
 	local lbl = Instance.new("TextLabel")
 	lbl.BackgroundTransparency = 1
+	lbl.Active = false
 	lbl.Font = if bold then Enum.Font.GothamSemibold else Enum.Font.GothamMedium
 	lbl.Text = text
 	lbl.TextSize = sizePx
@@ -118,6 +125,9 @@ local function makeButton(parent: Instance, text: string, bg: Color3, bgTrans: n
 	btn.AutoButtonColor = true
 	btn.Active = true
 	btn.Selectable = true
+	pcall(function()
+		(btn :: any).Interactable = true
+	end)
 	btn.BackgroundColor3 = bg
 	btn.BackgroundTransparency = bgTrans
 	btn.Font = Enum.Font.GothamSemibold
@@ -129,6 +139,19 @@ local function makeButton(parent: Instance, text: string, bg: Color3, bgTrans: n
 	addStroke(btn, 0.80)
 	btn.Parent = parent
 	return btn
+end
+
+local function bindButton(
+	id: string,
+	btn: TextButton,
+	category: string,
+	tab: string?,
+	subTab: string?,
+	fn: () -> ()
+)
+	btn.Name = id
+	btn.Activated:Connect(fn)
+	InteractionRegistry.RegisterHandler(id, btn, fn, category, tab, subTab)
 end
 
 -- =====================================================================
@@ -150,6 +173,7 @@ veil.Name = "TransitionVeil"
 veil.Size = UDim2.fromScale(1, 1)
 veil.BackgroundColor3 = Color3.fromRGB(14, 16, 22)
 veil.BackgroundTransparency = 0
+veil.Active = false
 veil.ZIndex = 10
 veil.Parent = arrivalGui
 
@@ -159,6 +183,7 @@ welcomeBox.Position = UDim2.fromScale(0.5, 0.5)
 welcomeBox.Size = UDim2.fromOffset(292, 118)
 welcomeBox.BackgroundColor3 = C_GLASS
 welcomeBox.BackgroundTransparency = 0.22
+welcomeBox.Active = false
 welcomeBox.ZIndex = 11
 addCorner(welcomeBox, 16)
 addStroke(welcomeBox, 0.72, C_AMBER)
@@ -219,12 +244,17 @@ local biomePill = Instance.new("Frame")
 biomePill.Name = "BiomePill"
 biomePill.AnchorPoint = Vector2.new(0, 0)
 biomePill.Position = UDim2.fromOffset(12, 8)
-biomePill.Size = UDim2.fromOffset(248, 34)
+biomePill.Size = UDim2.new(1, -164, 0, 34)
 biomePill.BackgroundColor3 = C_GLASS
 biomePill.BackgroundTransparency = 0.34
+biomePill.Active = false
 biomePill.ZIndex = 2
 addCorner(biomePill, 999)
 local biomeStroke = addStroke(biomePill, 0.84)
+local biomeSizeConstraint = Instance.new("UISizeConstraint")
+biomeSizeConstraint.MinSize = Vector2.new(120, 34)
+biomeSizeConstraint.MaxSize = Vector2.new(248, 34)
+biomeSizeConstraint.Parent = biomePill
 biomePill.Parent = hudGui
 
 local biomeDot = Instance.new("Frame")
@@ -232,6 +262,7 @@ biomeDot.Size = UDim2.fromOffset(7, 7)
 biomeDot.Position = UDim2.new(0, 12, 0.5, -3)
 biomeDot.BackgroundColor3 = C_AMBER
 biomeDot.BorderSizePixel = 0
+biomeDot.Active = false
 biomeDot.ZIndex = 3
 addCorner(biomeDot, 99)
 biomeDot.Parent = biomePill
@@ -250,6 +281,7 @@ toastFrame.Position = UDim2.new(0.5, 0, 0, 50)
 toastFrame.Size = UDim2.fromOffset(286, 52)
 toastFrame.BackgroundColor3 = C_GLASS
 toastFrame.BackgroundTransparency = 0.16
+toastFrame.Active = false
 toastFrame.Visible = false
 toastFrame.ZIndex = 12
 addCorner(toastFrame, 14)
@@ -305,6 +337,7 @@ utilityBar.AnchorPoint = Vector2.new(1, 0)
 utilityBar.Position = UDim2.new(1, -12, 0, 8)
 utilityBar.Size = UDim2.fromOffset(132, 38)
 utilityBar.BackgroundTransparency = 1
+utilityBar.Active = false
 utilityBar.ZIndex = 5
 utilityBar.Parent = hudGui
 
@@ -324,6 +357,7 @@ camBody.Size = UDim2.fromOffset(18, 13)
 camBody.AnchorPoint = Vector2.new(0.5, 0.5)
 camBody.Position = UDim2.fromScale(0.5, 0.52)
 camBody.BackgroundTransparency = 1
+camBody.Active = false
 camBody.ZIndex = 7
 addCorner(camBody, 3)
 addStroke(camBody, 0.05, C_IVORY)
@@ -333,6 +367,7 @@ camLens.Size = UDim2.fromOffset(6, 6)
 camLens.AnchorPoint = Vector2.new(0.5, 0.5)
 camLens.Position = UDim2.fromScale(0.5, 0.5)
 camLens.BackgroundColor3 = C_IVORY
+camLens.Active = false
 camLens.ZIndex = 7
 addCorner(camLens, 99)
 camLens.Parent = camBody
@@ -341,6 +376,7 @@ camShutter.Size = UDim2.fromOffset(6, 2)
 camShutter.Position = UDim2.fromOffset(2, -3)
 camShutter.BackgroundColor3 = C_IVORY
 camShutter.BorderSizePixel = 0
+camShutter.Active = false
 camShutter.ZIndex = 7
 camShutter.Parent = camBody
 
@@ -362,6 +398,7 @@ for bIdx, yOff in ipairs({ -5, 0, 5 }) do
 	bar.Size = UDim2.fromOffset(if bIdx == 2 then 12 else 16, 2)
 	bar.BackgroundColor3 = C_IVORY
 	bar.BorderSizePixel = 0
+	bar.Active = false
 	bar.ZIndex = 7
 	addCorner(bar, 2)
 	bar.Parent = menuBtn
@@ -377,11 +414,15 @@ sheet.Position = UDim2.new(0.5, 0, 1, -14)
 sheet.Size = UDim2.fromOffset(380, 290)
 sheet.BackgroundColor3 = C_GLASS
 sheet.BackgroundTransparency = 0.12
+sheet.Active = true
 sheet.Visible = false
 sheet.ZIndex = 15
 addCorner(sheet, 18)
 addStroke(sheet, 0.70, C_STROKE)
 sheet.Parent = hudGui
+
+local photoBarScale: UIScale? = nil
+local viewportConn: RBXScriptConnection? = nil
 
 local function updateSheetGeometry()
 	local cam = Workspace.CurrentCamera
@@ -392,11 +433,24 @@ local function updateSheetGeometry()
 	local w = math.clamp(math.floor(vp.X - 24), 276, 432)
 	local h = math.clamp(math.floor(vp.Y - 94), 220, 316)
 	sheet.Size = UDim2.fromOffset(w, h)
+	if photoBarScale then
+		photoBarScale.Scale = math.min(1, math.max(0.75, (vp.X - 16) / 344))
+	end
 end
-updateSheetGeometry()
-if Workspace.CurrentCamera then
-	Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateSheetGeometry)
+
+local function bindCameraViewport()
+	if viewportConn then
+		viewportConn:Disconnect()
+		viewportConn = nil
+	end
+	local cam = Workspace.CurrentCamera
+	if cam then
+		viewportConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateSheetGeometry)
+	end
+	updateSheetGeometry()
 end
+bindCameraViewport()
+Workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bindCameraViewport)
 
 -- Segmented Top Tab Bar + Close Button
 local tabBar = Instance.new("Frame")
@@ -405,6 +459,7 @@ tabBar.Position = UDim2.fromOffset(10, 10)
 tabBar.Size = UDim2.new(1, -54, 0, 34)
 tabBar.BackgroundColor3 = C_GLASS_ALT
 tabBar.BackgroundTransparency = 0.35
+tabBar.Active = false
 tabBar.ZIndex = 16
 addCorner(tabBar, 12)
 tabBar.Parent = sheet
@@ -461,8 +516,17 @@ end
 
 local updateContextPill: () -> ()
 local lastRenderedTab: string? = nil
+local travelToken = 0
 
 local function doFastTravel(landmarkId: string)
+	if InteractionRegistry.TestMode then
+		if not WorldLayout.LandmarkById[landmarkId] then
+			error("Unknown landmark: " .. tostring(landmarkId))
+		end
+		return
+	end
+	travelToken += 1
+	local myToken = travelToken
 	sheetOpen = false
 	sheet.Visible = false
 	clearTabConnections()
@@ -478,12 +542,20 @@ local function doFastTravel(landmarkId: string)
 	local fadeIn = TweenService:Create(veil, TweenInfo.new(0.20), { BackgroundTransparency = 0.08 })
 	fadeIn:Play()
 	fadeIn.Completed:Connect(function()
+		if travelToken ~= myToken then
+			return
+		end
 		fastTravelRemote:FireServer(landmarkId)
 		task.delay(0.25, function()
+			if travelToken ~= myToken then
+				return
+			end
 			local fadeOut = TweenService:Create(veil, TweenInfo.new(0.42), { BackgroundTransparency = 1 })
 			fadeOut:Play()
 			fadeOut.Completed:Connect(function()
-				veil.Visible = false
+				if travelToken == myToken then
+					veil.Visible = false
+				end
 			end)
 		end)
 	end)
@@ -517,10 +589,16 @@ end
 
 renderSheet = function()
 	clearTabConnections()
+	InteractionRegistry.ClearTabHandlers(activeTab)
 	mapPlayerStatus = nil
 	for _, ch in ipairs(sheetBody:GetChildren()) do
 		ch:Destroy()
 	end
+	local pad = Instance.new("UIPadding")
+	pad.PaddingBottom = UDim.new(0, 10)
+	pad.PaddingRight = UDim.new(0, 4)
+	pad.Parent = sheetBody
+
 	if lastRenderedTab ~= activeTab then
 		lastRenderedTab = activeTab
 		sheetBody.CanvasPosition = Vector2.zero
@@ -539,6 +617,7 @@ renderSheet = function()
 
 		local sGrid = Instance.new("Frame")
 		sGrid.BackgroundTransparency = 1
+		sGrid.Active = false
 		sGrid.Size = UDim2.new(1, 0, 0, 108)
 		sGrid.ZIndex = 17
 		sGrid.Parent = sheetBody
@@ -567,11 +646,12 @@ renderSheet = function()
 			swatch.Position = UDim2.new(0, 8, 0.5, 0)
 			swatch.BackgroundColor3 = sdef.accent
 			swatch.BorderSizePixel = 0
+			swatch.Active = false
 			swatch.ZIndex = 21
 			addCorner(swatch, 99)
 			swatch.Parent = btn
 
-			btn.Activated:Connect(function()
+			bindButton("Season_" .. sid, btn, "Sheet", "Seasons", nil, function()
 				clientBus:Fire({ type = "PlayUiTap" })
 				updatePref({ season = sid })
 				clientBus:Fire({ type = "SetSeason", id = sid })
@@ -593,7 +673,7 @@ renderSheet = function()
 		if autoSel then
 			autoBtn.TextColor3 = C_INK
 		end
-		autoBtn.Activated:Connect(function()
+		bindButton("Season_Auto", autoBtn, "Sheet", "Seasons", nil, function()
 			clientBus:Fire({ type = "PlayUiTap" })
 			local nextS = if autoSel then "Summer" else "Auto"
 			updatePref({ season = nextS })
@@ -612,6 +692,7 @@ renderSheet = function()
 
 		local skyGrid = Instance.new("Frame")
 		skyGrid.BackgroundTransparency = 1
+		skyGrid.Active = false
 		skyGrid.Size = UDim2.new(1, 0, 0, 142)
 		skyGrid.ZIndex = 17
 		skyGrid.Parent = sheetBody
@@ -634,7 +715,7 @@ renderSheet = function()
 			if sel then
 				b.TextColor3 = C_INK
 			end
-			b.Activated:Connect(function()
+			bindButton("Sky_" .. pid, b, "Sheet", "Sky", nil, function()
 				clientBus:Fire({ type = "PlayUiTap" })
 				updatePref({ atmosphere = pid })
 				clientBus:Fire({ type = "SetAtmosphere", id = pid })
@@ -648,6 +729,7 @@ renderSheet = function()
 
 		local wRow = Instance.new("Frame")
 		wRow.BackgroundTransparency = 1
+		wRow.Active = false
 		wRow.Size = UDim2.new(1, 0, 0, 40)
 		wRow.ZIndex = 17
 		wRow.Parent = sheetBody
@@ -670,7 +752,7 @@ renderSheet = function()
 			if sel then
 				wb.TextColor3 = C_INK
 			end
-			wb.Activated:Connect(function()
+			bindButton("Weather_" .. wid, wb, "Sheet", "Sky", nil, function()
 				clientBus:Fire({ type = "PlayUiTap" })
 				updatePref({ weather = wid })
 				clientBus:Fire({ type = "SetWeather", id = wid })
@@ -697,6 +779,7 @@ renderSheet = function()
 			card.Size = UDim2.new(1, 0, 0, 58)
 			card.BackgroundColor3 = C_GLASS_ALT
 			card.BackgroundTransparency = 0.28
+			card.Active = false
 			card.ZIndex = 17
 			addCorner(card, 12)
 			addStroke(card, if found then 0.55 else 0.84, if found then C_AMBER else C_STROKE)
@@ -723,7 +806,7 @@ renderSheet = function()
 			goBtn.Size = UDim2.fromOffset(64, 38)
 			goBtn.Position = UDim2.new(1, -72, 0.5, -19)
 			goBtn.TextColor3 = C_INK
-			goBtn.Activated:Connect(function()
+			bindButton("Travel_Visit_" .. lm.id, goBtn, "Sheet", "Travel", nil, function()
 				clientBus:Fire({ type = "PlayUiTap" })
 				doFastTravel(lm.id)
 			end)
@@ -744,6 +827,7 @@ renderSheet = function()
 
 		local tabRow = Instance.new("Frame")
 		tabRow.BackgroundTransparency = 1
+		tabRow.Active = false
 		tabRow.Size = UDim2.new(1, 0, 0, 36)
 		tabRow.ZIndex = 17
 		tabRow.Parent = sheetBody
@@ -763,7 +847,8 @@ renderSheet = function()
 		if activeJournalTab == "Viewpoints" then
 			t1.TextColor3 = C_INK
 		end
-		t1.Activated:Connect(function()
+		bindButton("Journal_Viewpoints", t1, "Sheet", "Journal", nil, function()
+			clientBus:Fire({ type = "PlayUiTap" })
 			activeJournalTab = "Viewpoints"
 			scheduleRender()
 		end)
@@ -779,7 +864,8 @@ renderSheet = function()
 		if activeJournalTab == "Fish" then
 			t2.TextColor3 = C_INK
 		end
-		t2.Activated:Connect(function()
+		bindButton("Journal_Fish", t2, "Sheet", "Journal", nil, function()
+			clientBus:Fire({ type = "PlayUiTap" })
 			activeJournalTab = "Fish"
 			scheduleRender()
 		end)
@@ -791,6 +877,7 @@ renderSheet = function()
 				card.Size = UDim2.new(1, 0, 0, 64)
 				card.BackgroundColor3 = C_GLASS_ALT
 				card.BackgroundTransparency = if found then 0.25 else 0.52
+				card.Active = false
 				card.ZIndex = 17
 				addCorner(card, 11)
 				addStroke(card, 0.82, if found then C_AMBER else C_STROKE)
@@ -818,7 +905,8 @@ renderSheet = function()
 				local go = makeButton(card, "Go", C_GLASS, 0.2, 9, 22)
 				go.Size = UDim2.fromOffset(52, 34)
 				go.Position = UDim2.new(1, -60, 0.5, -17)
-				go.Activated:Connect(function()
+				bindButton("Viewpoint_Go_" .. lm.id, go, "Sheet", "Journal", "Viewpoints", function()
+					clientBus:Fire({ type = "PlayUiTap" })
 					doFastTravel(lm.id)
 				end)
 			end
@@ -829,6 +917,7 @@ renderSheet = function()
 				card.Size = UDim2.new(1, 0, 0, 56)
 				card.BackgroundColor3 = C_GLASS_ALT
 				card.BackgroundTransparency = if rec then 0.25 else 0.55
+				card.Active = false
 				card.ZIndex = 17
 				addCorner(card, 10)
 				addStroke(card, 0.82)
@@ -860,6 +949,7 @@ renderSheet = function()
 
 		local gRow = Instance.new("Frame")
 		gRow.BackgroundTransparency = 1
+		gRow.Active = false
 		gRow.Size = UDim2.new(1, 0, 0, 38)
 		gRow.ZIndex = 17
 		gRow.Parent = sheetBody
@@ -883,7 +973,7 @@ renderSheet = function()
 			if sel then
 				gb.TextColor3 = C_INK
 			end
-			gb.Activated:Connect(function()
+			bindButton("Graphics_" .. tierId, gb, "Sheet", "Audio", nil, function()
 				clientBus:Fire({ type = "PlayUiTap" })
 				updatePref({ graphics = tierId })
 				clientBus:Fire({ type = "SetGraphics", id = tierId })
@@ -897,25 +987,37 @@ renderSheet = function()
 
 		for _, ch in ipairs(GameConfig.AudioChannels) do
 			local row = Instance.new("Frame")
-			row.Size = UDim2.new(1, 0, 0, 32)
+			row.Size = UDim2.new(1, 0, 0, 34)
 			row.BackgroundTransparency = 1
+			row.Active = false
 			row.ZIndex = 17
 			row.Parent = sheetBody
 
 			local nameL = makeLabel(row, ch.label, 12, false, C_TEXT, 18)
-			nameL.Size = UDim2.new(0.42, 0, 1, 0)
+			nameL.Size = UDim2.new(0.38, 0, 1, 0)
 			nameL.TextXAlignment = Enum.TextXAlignment.Left
+			nameL.TextTruncate = Enum.TextTruncate.AtEnd
 
 			local val = (currentProfile.preferences.audio :: any)[ch.id] or ch.defaultVol
-			local track = Instance.new("TextButton")
-			track.AutoButtonColor = false
-			track.Active = true
-			track.Text = ""
+			local minusBtn = makeButton(row, "-", C_GLASS_ALT, 0.2, 8, 22)
+			minusBtn.AnchorPoint = Vector2.new(0, 0.5)
+			minusBtn.Position = UDim2.new(0.39, 0, 0.5, 0)
+			minusBtn.Size = UDim2.fromOffset(34, 28)
+			minusBtn.TextSize = 15
+
+			local plusBtn = makeButton(row, "+", C_GLASS_ALT, 0.2, 8, 22)
+			plusBtn.AnchorPoint = Vector2.new(1, 0.5)
+			plusBtn.Position = UDim2.new(1, 0, 0.5, 0)
+			plusBtn.Size = UDim2.fromOffset(34, 28)
+			plusBtn.TextSize = 15
+
+			local track = Instance.new("Frame")
 			track.AnchorPoint = Vector2.new(0, 0.5)
-			track.Position = UDim2.new(0.44, 0, 0.5, 0)
-			track.Size = UDim2.new(0.54, 0, 0, 20)
+			track.Position = UDim2.new(0.39, 40, 0.5, 0)
+			track.Size = UDim2.new(0.61, -80, 0, 20)
 			track.BackgroundColor3 = C_GLASS_ALT
-			track.ZIndex = 22
+			track.Active = false
+			track.ZIndex = 18
 			addCorner(track, 99)
 			addStroke(track, 0.72)
 			track.Parent = row
@@ -924,35 +1026,31 @@ renderSheet = function()
 			fill.Size = UDim2.fromScale(math.clamp(val, 0.04, 1), 1)
 			fill.BackgroundColor3 = C_MINT
 			fill.BorderSizePixel = 0
-			fill.ZIndex = 23
+			fill.Active = false
+			fill.ZIndex = 19
 			addCorner(fill, 99)
 			fill.Parent = track
 
-			local dragging = false
-			local function applyX(px: number)
-				local rel = math.clamp((px - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), 0, 1)
-				rel = math.floor(rel * 20 + 0.5) / 20
-				fill.Size = UDim2.fromScale(math.max(0.04, rel), 1)
-				updatePref({ audio = { [ch.id] = rel } })
-				clientBus:Fire({ type = "SetAudioChannel", channel = ch.id, value = rel })
+			local pctLbl = makeLabel(track, string.format("%d%%", math.round(val * 100)), 10, true, C_INK, 20)
+			pctLbl.Size = UDim2.fromScale(1, 1)
+
+			local function stepAudio(delta: number)
+				local curVal = (currentProfile.preferences.audio :: any)[ch.id] or ch.defaultVol
+				local nextVal = math.clamp(curVal + delta, 0, 1)
+				nextVal = math.floor(nextVal * 10 + 0.5) / 10
+				clientBus:Fire({ type = "PlayUiTap" })
+				updatePref({ audio = { [ch.id] = nextVal } })
+				clientBus:Fire({ type = "SetAudioChannel", channel = ch.id, value = nextVal })
+				fill.Size = UDim2.fromScale(math.clamp(nextVal, 0.04, 1), 1)
+				pctLbl.Text = string.format("%d%%", math.round(nextVal * 100))
 			end
 
-			table.insert(tabConnections, track.InputBegan:Connect(function(inp: InputObject)
-				if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-					dragging = true
-					applyX(inp.Position.X)
-				end
-			end))
-			table.insert(tabConnections, UserInputService.InputChanged:Connect(function(inp: InputObject)
-				if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-					applyX(inp.Position.X)
-				end
-			end))
-			table.insert(tabConnections, UserInputService.InputEnded:Connect(function(inp: InputObject)
-				if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-					dragging = false
-				end
-			end))
+			bindButton("Audio_" .. ch.id .. "_Minus", minusBtn, "Sheet", "Audio", nil, function()
+				stepAudio(-0.1)
+			end)
+			bindButton("Audio_" .. ch.id .. "_Plus", plusBtn, "Sheet", "Audio", nil, function()
+				stepAudio(0.1)
+			end)
 		end
 
 		local muteBtn = makeButton(
@@ -967,7 +1065,8 @@ renderSheet = function()
 		if currentProfile.preferences.audioMuted then
 			muteBtn.TextColor3 = C_INK
 		end
-		muteBtn.Activated:Connect(function()
+		bindButton("Audio_Mute", muteBtn, "Sheet", "Audio", nil, function()
+			clientBus:Fire({ type = "PlayUiTap" })
 			local nextMute = not currentProfile.preferences.audioMuted
 			updatePref({ audioMuted = nextMute })
 			clientBus:Fire({ type = "SetAudioMuted", muted = nextMute })
@@ -981,14 +1080,14 @@ for idx, tdef in ipairs(tabOrder) do
 	tb.TextSize = 11
 	tb.LayoutOrder = idx
 	tabButtons[tdef.id] = tb
-	tb.Activated:Connect(function()
+	bindButton("Tab_" .. tdef.id, tb, "SheetTab", nil, nil, function()
 		clientBus:Fire({ type = "PlayUiTap" })
 		activeTab = tdef.id
-		scheduleRender()
+		renderSheet()
 	end)
 end
 
-menuBtn.Activated:Connect(function()
+bindButton("MenuBtn", menuBtn, "HUD", nil, nil, function()
 	clientBus:Fire({ type = "PlayUiTap" })
 	sheetOpen = not sheetOpen
 	sheet.Visible = sheetOpen
@@ -1001,7 +1100,7 @@ menuBtn.Activated:Connect(function()
 	updateContextPill()
 end)
 
-closeSheetBtn.Activated:Connect(function()
+bindButton("CloseSheetBtn", closeSheetBtn, "SheetTab", nil, nil, function()
 	clientBus:Fire({ type = "PlayUiTap" })
 	sheetOpen = false
 	sheet.Visible = false
@@ -1010,12 +1109,12 @@ closeSheetBtn.Activated:Connect(function()
 	updateContextPill()
 end)
 
-povBtn.Activated:Connect(function()
+bindButton("PovBtn", povBtn, "HUD", nil, nil, function()
 	clientBus:Fire({ type = "PlayUiTap" })
 	clientBus:Fire({ type = "ToggleCameraView" })
 end)
 
-photoQuickBtn.Activated:Connect(function()
+bindButton("PhotoQuickBtn", photoQuickBtn, "HUD", nil, nil, function()
 	clientBus:Fire({ type = "PlayUiTap" })
 	sheetOpen = false
 	sheet.Visible = false
@@ -1084,7 +1183,11 @@ updateContextPill = function()
 	end
 end
 
-contextPill.Activated:Connect(function()
+bindButton("ContextActionPill", contextPill, "Context", nil, nil, function()
+	if InteractionRegistry.TestMode then
+		assert(resolvedContext ~= "None", "ContextActionPill clicked when context is None")
+		return
+	end
 	if resolvedContext == "FishBite" or resolvedContext == "FishWait" then
 		clientBus:Fire({ type = "FishingButtonPressed" })
 	elseif traversalCtx ~= "None" then
@@ -1102,11 +1205,17 @@ photoBar.Position = UDim2.new(0.5, 0, 1, -12)
 photoBar.Size = UDim2.fromOffset(344, 128)
 photoBar.BackgroundColor3 = C_GLASS
 photoBar.BackgroundTransparency = 0.16
+photoBar.Active = true
 photoBar.Visible = false
 photoBar.ZIndex = 18
 addCorner(photoBar, 18)
 addStroke(photoBar, 0.72)
 photoBar.Parent = hudGui
+
+local pbScale = Instance.new("UIScale")
+pbScale.Parent = photoBar
+photoBarScale = pbScale
+updateSheetGeometry()
 
 local fovLbl = makeLabel(photoBar, "FOV 64°", 11, true, C_TEXT, 19)
 fovLbl.Size = UDim2.fromOffset(66, 26)
@@ -1130,6 +1239,7 @@ blurUp.Position = UDim2.fromOffset(296, 10)
 
 local filterRow = Instance.new("Frame")
 filterRow.BackgroundTransparency = 1
+filterRow.Active = false
 filterRow.Position = UDim2.fromOffset(12, 44)
 filterRow.Size = UDim2.new(1, -24, 0, 30)
 filterRow.ZIndex = 19
@@ -1154,29 +1264,34 @@ for _, fdef in ipairs(GameConfig.PhotoFilters) do
 	local fb = makeButton(filterRow, fdef.label, C_GLASS_ALT, 0.28, 8, 22)
 	fb.TextSize = 11
 	filterBtns[fdef.id] = fb
-	fb.Activated:Connect(function()
+	bindButton("Photo_Filter_" .. fdef.id, fb, "Photo", nil, nil, function()
+		clientBus:Fire({ type = "PlayUiTap" })
 		photoFilterId = fdef.id
 		clientBus:Fire({ type = "SetPhotoFilter", id = fdef.id })
 		refreshPhotoControls()
 	end)
 end
 
-fovDown.Activated:Connect(function()
+bindButton("Photo_FovDown", fovDown, "Photo", nil, nil, function()
+	clientBus:Fire({ type = "PlayUiTap" })
 	photoFOV = math.clamp(photoFOV - 5, 35, 85)
 	clientBus:Fire({ type = "SetPhotoFOV", value = photoFOV })
 	refreshPhotoControls()
 end)
-fovUp.Activated:Connect(function()
+bindButton("Photo_FovUp", fovUp, "Photo", nil, nil, function()
+	clientBus:Fire({ type = "PlayUiTap" })
 	photoFOV = math.clamp(photoFOV + 5, 35, 85)
 	clientBus:Fire({ type = "SetPhotoFOV", value = photoFOV })
 	refreshPhotoControls()
 end)
-blurDown.Activated:Connect(function()
+bindButton("Photo_BlurDown", blurDown, "Photo", nil, nil, function()
+	clientBus:Fire({ type = "PlayUiTap" })
 	photoBlur = math.clamp(photoBlur - 0.15, 0, 1)
 	clientBus:Fire({ type = "SetPhotoBlur", value = photoBlur })
 	refreshPhotoControls()
 end)
-blurUp.Activated:Connect(function()
+bindButton("Photo_BlurUp", blurUp, "Photo", nil, nil, function()
+	clientBus:Fire({ type = "PlayUiTap" })
 	photoBlur = math.clamp(photoBlur + 0.15, 0, 1)
 	clientBus:Fire({ type = "SetPhotoBlur", value = photoBlur })
 	refreshPhotoControls()
@@ -1211,6 +1326,12 @@ exitPhotoBtn.TextSize = 12
 
 local restoreCatcher = Instance.new("TextButton")
 restoreCatcher.Name = "PhotoRestoreCatcher"
+restoreCatcher.AutoButtonColor = false
+restoreCatcher.Active = true
+restoreCatcher.Selectable = true
+pcall(function()
+	(restoreCatcher :: any).Interactable = true
+end)
 restoreCatcher.Size = UDim2.fromScale(1, 1)
 restoreCatcher.BackgroundTransparency = 1
 restoreCatcher.Text = ""
@@ -1223,7 +1344,8 @@ hideHint.AnchorPoint = Vector2.new(0.5, 1)
 hideHint.Position = UDim2.new(0.5, 0, 1, -18)
 hideHint.Size = UDim2.fromOffset(320, 24)
 
-skyCycleBtn.Activated:Connect(function()
+bindButton("Photo_SkyCycle", skyCycleBtn, "Photo", nil, nil, function()
+	clientBus:Fire({ type = "PlayUiTap" })
 	local cur = currentProfile.preferences.atmosphere
 	local idx = table.find(GameConfig.AtmosphereOrder, cur) or 1
 	local nextId = GameConfig.AtmosphereOrder[(idx % #GameConfig.AtmosphereOrder) + 1]
@@ -1232,7 +1354,8 @@ skyCycleBtn.Activated:Connect(function()
 	showToast("Atmosphere", GameConfig.AtmospherePresets[nextId].label)
 end)
 
-seasonCycleBtn.Activated:Connect(function()
+bindButton("Photo_SeasonCycle", seasonCycleBtn, "Photo", nil, nil, function()
+	clientBus:Fire({ type = "PlayUiTap" })
 	local cur = currentProfile.preferences.season or "Summer"
 	local sList = { "Spring", "Summer", "Autumn", "Winter" }
 	local idx = table.find(sList, cur) or 1
@@ -1242,8 +1365,11 @@ seasonCycleBtn.Activated:Connect(function()
 	showToast("Season", GameConfig.Seasons[nextId].label)
 end)
 
-shutterBtn.Activated:Connect(function()
+bindButton("Photo_Snap", shutterBtn, "Photo", nil, nil, function()
 	clientBus:Fire({ type = "PlayShutter" })
+	if InteractionRegistry.TestMode then
+		return
+	end
 	veil.BackgroundColor3 = Color3.new(1, 1, 1)
 	veil.BackgroundTransparency = 0.28
 	veil.Visible = true
@@ -1256,30 +1382,35 @@ shutterBtn.Activated:Connect(function()
 	end)
 end)
 
-hideBarBtn.Activated:Connect(function()
+bindButton("Photo_Hide", hideBarBtn, "Photo", nil, nil, function()
+	clientBus:Fire({ type = "PlayUiTap" })
 	photoBarHidden = true
 	photoBar.Visible = false
 	restoreCatcher.Visible = true
 	hideHint.TextTransparency = 0
-	task.delay(1.6, function()
-		if photoBarHidden then
-			TweenService:Create(hideHint, TweenInfo.new(0.5), { TextTransparency = 1 }):Play()
-		end
-	end)
+	if not InteractionRegistry.TestMode then
+		task.delay(1.6, function()
+			if photoBarHidden then
+				TweenService:Create(hideHint, TweenInfo.new(0.5), { TextTransparency = 1 }):Play()
+			end
+		end)
+	end
 end)
 
-restoreCatcher.Activated:Connect(function()
+bindButton("PhotoRestoreCatcher", restoreCatcher, "Photo", nil, nil, function()
+	clientBus:Fire({ type = "PlayUiTap" })
 	photoBarHidden = false
 	restoreCatcher.Visible = false
 	photoBar.Visible = photoMode
 end)
 
-exitPhotoBtn.Activated:Connect(function()
+bindButton("Photo_Done", exitPhotoBtn, "Photo", nil, nil, function()
+	clientBus:Fire({ type = "PlayUiTap" })
 	clientBus:Fire({ type = "ExitPhotoMode" })
 end)
 
 -- =====================================================================
--- 7. Signal Listeners & Live Biome / Season Header Loop
+-- 7. Signal Listeners, Test Controls & Live Biome / Season Header Loop
 -- =====================================================================
 dataSyncRemote.OnClientEvent:Connect(function(profile: any)
 	if type(profile) == "table" then
@@ -1287,6 +1418,23 @@ dataSyncRemote.OnClientEvent:Connect(function(profile: any)
 		if sheetOpen then
 			scheduleRender()
 		end
+	end
+end)
+dataSyncRemote:FireServer()
+
+prefRemote.OnClientEvent:Connect(function(res: any)
+	if type(res) == "table" and res.ok == false then
+		warn("[SolsticeFjord][PreferenceUpdate]", tostring(res.reason))
+		showToast("Setting Failed", tostring(res.reason or "Could not save setting"))
+	end
+end)
+
+fastTravelRemote.OnClientEvent:Connect(function(res: any)
+	if type(res) == "table" and res.ok == false then
+		travelToken += 1
+		veil.Visible = false
+		warn("[SolsticeFjord][FastTravel]", tostring(res.reason))
+		showToast("Fast Travel", tostring(res.reason or "Unable to travel right now"))
 	end
 end)
 
@@ -1317,8 +1465,157 @@ clientBus.Event:Connect(function(msg: any)
 	elseif msg.type == "FishingContext" and type(msg.state) == "string" then
 		fishingCtx = msg.state
 		updateContextPill()
+	elseif msg.type == "ShowToast" and type(msg.title) == "string" then
+		showToast(msg.title, tostring(msg.subtitle or ""))
 	end
 end)
+
+InteractionRegistry.Controls = {
+	OpenSheet = function()
+		sheetOpen = true
+		sheet.Visible = true
+		renderSheet()
+		updateContextPill()
+	end,
+	CloseSheet = function()
+		sheetOpen = false
+		sheet.Visible = false
+		clearTabConnections()
+		refreshTabStyles()
+		updateContextPill()
+	end,
+	SelectTab = function(tabId: any)
+		activeTab = tabId
+		sheetOpen = true
+		sheet.Visible = true
+		renderSheet()
+		updateContextPill()
+	end,
+	SelectJournalTab = function(subId: any)
+		activeTab = "Journal"
+		activeJournalTab = subId
+		sheetOpen = true
+		sheet.Visible = true
+		renderSheet()
+		updateContextPill()
+	end,
+	SetTestContext = function(kind: string)
+		sheetOpen = false
+		sheet.Visible = false
+		photoMode = false
+		photoBar.Visible = false
+		restoreCatcher.Visible = false
+		biomePill.Visible = true
+		utilityBar.Visible = true
+		if kind == "FishBite" then
+			fishingCtx = "Bite"
+			traversalCtx = "None"
+		elseif kind == "FishWait" then
+			fishingCtx = "Waiting"
+			traversalCtx = "None"
+		else
+			fishingCtx = "Idle"
+			traversalCtx = kind
+		end
+		updateContextPill()
+	end,
+	ResetTestContext = function()
+		fishingCtx = "Idle"
+		traversalCtx = "None"
+		updateContextPill()
+	end,
+	EnterPhotoMode = function()
+		sheetOpen = false
+		sheet.Visible = false
+		clientBus:Fire({ type = "EnterPhotoMode" })
+	end,
+	ExitPhotoMode = function()
+		clientBus:Fire({ type = "ExitPhotoMode" })
+	end,
+	SetPhotoHidden = function(hidden: boolean)
+		photoBarHidden = hidden
+		photoBar.Visible = photoMode and not hidden
+		restoreCatcher.Visible = photoMode and hidden
+	end,
+	GetHudGui = function()
+		return hudGui
+	end,
+	GetArrivalGui = function()
+		return arrivalGui
+	end,
+	GetArrivalVeil = function()
+		return veil
+	end,
+	GetWelcomeBox = function()
+		return welcomeBox
+	end,
+	GetSheetBody = function()
+		return sheetBody
+	end,
+	GetBiomePill = function()
+		return biomePill
+	end,
+	GetUtilityBar = function()
+		return utilityBar
+	end,
+	GetContextPill = function()
+		return contextPill
+	end,
+	GetPhotoBar = function()
+		return photoBar
+	end,
+	GetCameraView = function()
+		return cameraView
+	end,
+	SetCameraView = function(mode: "Third" | "First")
+		if cameraView ~= mode then
+			clientBus:Fire({ type = "ToggleCameraView" })
+		end
+	end,
+	SnapshotProfile = function()
+		local p = currentProfile.preferences
+		local audioCopy: { [string]: number } = {}
+		for k, v in pairs(p.audio) do
+			audioCopy[k] = v
+		end
+		return {
+			atmosphere = p.atmosphere,
+			season = p.season,
+			weather = p.weather,
+			graphics = p.graphics,
+			audioMuted = p.audioMuted,
+			audio = audioCopy,
+			cameraView = cameraView,
+		}
+	end,
+	RestoreProfile = function(snap: any)
+		if type(snap) ~= "table" then
+			return
+		end
+		updatePref({
+			atmosphere = snap.atmosphere,
+			season = snap.season,
+			weather = snap.weather,
+			graphics = snap.graphics,
+			audioMuted = snap.audioMuted,
+			audio = snap.audio,
+		})
+		clientBus:Fire({ type = "SetAtmosphere", id = snap.atmosphere })
+		clientBus:Fire({ type = "SetSeason", id = snap.season })
+		clientBus:Fire({ type = "SetWeather", id = snap.weather })
+		clientBus:Fire({ type = "SetGraphics", id = snap.graphics })
+		clientBus:Fire({ type = "SetAudioMuted", muted = snap.audioMuted })
+		if type(snap.audio) == "table" then
+			for k, v in pairs(snap.audio) do
+				clientBus:Fire({ type = "SetAudioChannel", channel = k, value = v })
+			end
+		end
+		if snap.cameraView and cameraView ~= snap.cameraView then
+			clientBus:Fire({ type = "ToggleCameraView" })
+		end
+	end,
+}
+InteractionRegistry.Ready = true
 
 RunService.Heartbeat:Connect(function()
 	local char = localPlayer.Character

@@ -22,6 +22,8 @@ local function makePrompt(parent: Instance, actionText: string, objectText: stri
 	prompt.MaxActivationDistance = distance
 	prompt.RequiresLineOfSight = false
 	prompt.KeyboardKeyCode = keyCode
+	prompt.Enabled = true
+	prompt.Style = Enum.ProximityPromptStyle.Default
 	prompt.Parent = parent
 	return prompt
 end
@@ -330,11 +332,47 @@ local function setupCampfires(fxFolder: Instance)
 	end
 end
 
+local function setupBenchPrompts(worldFolder: Instance, remotesFolder: Folder)
+	local toastRemote = remotesFolder:WaitForChild("WorldToast") :: RemoteEvent
+	for _, inst in ipairs(worldFolder:GetDescendants()) do
+		if inst:IsA("Seat") and inst.Name == "BenchSeat" then
+			local existing = inst:FindFirstChild("ActionPrompt")
+			if not existing then
+				local prompt = makePrompt(inst, "Sit", "Scenic Bench", 8, Enum.KeyCode.E)
+				inst:GetPropertyChangedSignal("Occupant"):Connect(function()
+					prompt.Enabled = (inst.Occupant == nil)
+				end)
+				prompt.Triggered:Connect(function(player: Player)
+					local char = player.Character
+					local hum = if char then char:FindFirstChildOfClass("Humanoid") else nil
+					if not hum or hum.Health <= 0 then
+						return
+					end
+					if inst.Occupant and inst.Occupant ~= hum then
+						toastRemote:FireClient(player, {
+							title = "Bench Occupied",
+							subtitle = "Someone is resting here right now",
+							chime = false,
+						})
+						return
+					end
+					if hum.Sit then
+						hum.Sit = false
+						task.wait(0.05)
+					end
+					inst:Sit(hum)
+				end)
+			end
+		end
+	end
+end
+
 function WorldBuilder.Setup(onBoatRequested: (Player, string) -> (), onGliderRequested: (Player) -> (), remotesFolder: Folder)
 	local worldFolder = Workspace:FindFirstChild("SolsticeWorld")
 	if worldFolder then
 		upgradeSnowMaterials(worldFolder)
 		snapPropsToTerrain(worldFolder)
+		setupBenchPrompts(worldFolder, remotesFolder)
 	end
 
 	local fxFolder = Workspace:FindFirstChild("SolsticeDynamicFX")
@@ -360,7 +398,7 @@ function WorldBuilder.Setup(onBoatRequested: (Player, string) -> (), onGliderReq
 	local fishingRemote = remotesFolder:WaitForChild("FishingAction") :: RemoteEvent
 	for _, spot in ipairs(WorldLayout.FishingSpots) do
 		local anchor = makeAnchor(fxFolder, spot.id .. "_Prompt", spot.position)
-		local prompt = makePrompt(anchor, "Cast Fishing Line", spot.name, 13, Enum.KeyCode.E)
+		local prompt = makePrompt(anchor, "Cast Fishing Line", spot.name, spot.promptRadius or 11, Enum.KeyCode.E)
 		prompt.Triggered:Connect(function(player: Player)
 			fishingRemote:FireClient(player, {
 				action = "PromptCast",

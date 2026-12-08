@@ -298,11 +298,17 @@ def check_luau_syntax(path: Path, src: str):
 
 def validate_luau_and_contracts(xml_root: ET.Element):
     luau_files = sorted(SRC_DIR.rglob("*.luau"))
-    if len(luau_files) < 17:
-        raise ValidationError(f"Expected >= 17 Luau files, found {len(luau_files)}")
+    if len(luau_files) < 19:
+        raise ValidationError(f"Expected >= 19 Luau files (including InteractionRegistry & SelfTest), found {len(luau_files)}")
+
+    prompts_md = ROOT_DIR / "PROMPTS.md"
+    if not prompts_md.exists():
+        raise ValidationError("Missing PROMPTS.md in project root")
 
     shared_mods = {p.stem for p in (SRC_DIR / "shared").glob("*.luau")}
     sources: Dict[str, str] = {}
+    server_sources: Dict[str, str] = {}
+    client_sources: Dict[str, str] = {}
     for fp in luau_files:
         src = fp.read_text(encoding="utf-8")
         check_luau_syntax(fp, src)
@@ -318,13 +324,51 @@ def validate_luau_and_contracts(xml_root: ET.Element):
                 if float(dim_s) > 1024.0:
                     raise ValidationError(f"{fp.name}: FillBlock dimension {dim_s} exceeds safe limit 1024")
         sources[fp.name] = src
+        if SRC_DIR / "server" in fp.parents:
+            server_sources[fp.name] = src
+        elif SRC_DIR / "client" in fp.parents:
+            client_sources[fp.name] = src
 
-    # Check GlassHUD mobile ZIndex gate
+    # Check GlassHUD mobile ZIndex, layout safety, audio -/+ and zero orphan buttons
     hud_src = sources.get("GlassHUD.client.luau", "")
-    if "Enum.ZIndexBehavior.Sibling" not in hud_src:
-        raise ValidationError("GlassHUD.client.luau must set ZIndexBehavior = Enum.ZIndexBehavior.Sibling")
-    if "sheetBody.ZIndex = 16" not in hud_src or "btn.ZIndex = z or 10" not in hud_src:
-        raise ValidationError("GlassHUD.client.luau must enforce high button ZIndex over ScrollingFrame")
+    for required_snippet in (
+        "Enum.ZIndexBehavior.Sibling",
+        "sheetBody.ZIndex = 16",
+        "btn.ZIndex = z or 10",
+        "sheet.Active = true",
+        "photoBar.Active = true",
+        "veil.Active = false",
+        "Interactable = true",
+        "UISizeConstraint",
+        "_Minus",
+        "_Plus",
+        "InteractionRegistry.Ready = true",
+    ):
+        if required_snippet not in hud_src:
+            raise ValidationError(f"GlassHUD.client.luau missing required Round 1 gate: {required_snippet}")
+
+    # Every `local <var> = makeButton(` in GlassHUD must be bound via `bindButton(..., <var>, ...)`
+    bound_vars = set(re.findall(r"bindButton\([^,]+,\s*([A-Za-z_][A-Za-z0-9_]*)\s*,", hud_src))
+    for m in re.finditer(r"local\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*makeButton\(", hud_src):
+        var_name = m.group(1)
+        if var_name not in bound_vars:
+            raise ValidationError(f"GlassHUD.client.luau has unbound button variable '{var_name}' (missing bindButton)")
+
+    # Check SelfTest & InteractionRegistry requirements
+    if "InteractionRegistry.luau" not in sources:
+        raise ValidationError("Missing src/shared/InteractionRegistry.luau")
+    selftest_src = sources.get("SelfTest.client.luau", "")
+    if not selftest_src:
+        raise ValidationError("Missing src/client/SelfTest.client.luau")
+    for req_st in ("GetGuiObjectsAtPosition", "pcall(", "[SF-TEST]", "RunService:IsStudio()"):
+        if req_st not in selftest_src:
+            raise ValidationError(f"SelfTest.client.luau missing '{req_st}'")
+
+    # Check WorldBuilder ProximityPrompt & BenchSeat Sit prompt requirements
+    wb_src = sources.get("WorldBuilder.luau", "")
+    for req_wb in ("ActionText", "ObjectText", "MaxActivationDistance", "RequiresLineOfSight = false", "BenchSeat", '"Sit"'):
+        if req_wb not in wb_src:
+            raise ValidationError(f"WorldBuilder.luau missing required prompt check '{req_wb}'")
 
     rep_storage = xml_root.find("./Item[@class='ReplicatedStorage']")
     if rep_storage is None:
@@ -342,6 +386,25 @@ def validate_luau_and_contracts(xml_root: ET.Element):
     if xml_remotes != cfg_remotes:
         raise ValidationError(f"Remote mismatch: XML={xml_remotes} vs GameConfig={cfg_remotes}")
 
+    # Verify BOTH server listener and client listener for every RemoteEvent
+    server_all = "\n".join(server_sources.values())
+    client_all = "\n".join(client_sources.values())
+    for rname in sorted(cfg_remotes):
+        # Find local var(s) assigned to this remote on server and client
+        srv_vars = re.findall(rf"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*remotesFolder:WaitForChild\(\"{rname}\"\)", server_all)
+        cli_vars = re.findall(rf"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*Remotes:WaitForChild\(\"{rname}\"\)", client_all)
+        if not srv_vars or not any(f"{v}.OnServerEvent:Connect(" in server_all and f"RegisterServerRemote({v}" in server_all for v in srv_vars):
+            raise ValidationError(f"Remote '{rname}' missing server OnServerEvent listener or RegisterServerRemote")
+        if not cli_vars or not any(f"{v}.OnClientEvent:Connect(" in client_all and f"RegisterClientRemote({v}" in client_all for v in cli_vars):
+            raise ValidationError(f"Remote '{rname}' missing client OnClientEvent listener or RegisterClientRemote")
+
+    # Verify every ClientBus:Fire({ type = "X" }) has a msg.type == "X" handler
+    fired_bus_types = set(re.findall(r'clientBus:Fire\(\s*\{\s*type\s*=\s*"([^"]+)"', client_all))
+    handled_bus_types = set(re.findall(r'msg\.type\s*==\s*"([^"]+)"', client_all))
+    missing_bus = fired_bus_types - handled_bus_types
+    if missing_bus:
+        raise ValidationError(f"Unhandled ClientBus message types: {sorted(missing_bus)}")
+
     for fname, src in sources.items():
         for m in re.finditer(r'Remotes:WaitForChild\("([^"]+)"\)', src):
             rname = m.group(1)
@@ -352,7 +415,7 @@ def validate_luau_and_contracts(xml_root: ET.Element):
             if mname not in shared_mods:
                 raise ValidationError(f"{fname}: unknown shared module '{mname}'")
 
-    print(f"[PASS] Luau syntax, FillBlock safety, mobile ZIndex & contracts valid ({len(luau_files)} files, {len(cfg_remotes)} Remotes)")
+    print(f"[PASS] Luau syntax, FillBlock safety, mobile ZIndex, {len(bound_vars)} HUD bindings & contracts valid ({len(luau_files)} files, {len(cfg_remotes)} Remotes)")
 
 
 def validate_spatial_and_terrain(xml_root: ET.Element):
@@ -369,6 +432,13 @@ def validate_spatial_and_terrain(xml_root: ET.Element):
     spawn = find_child_by_name(bridge, "FjordSpawn")
     if spawn is None or spawn.attrib.get("class") != "SpawnLocation":
         raise ValidationError("Missing FjordSpawn SpawnLocation in SolsticeRiverBridge")
+
+    bench_count = 0
+    for item in world.findall(".//Item[@class='Seat']"):
+        if get_item_name(item) == "BenchSeat":
+            bench_count += 1
+    if bench_count < 14:
+        raise ValidationError(f"Expected >= 14 BenchSeat instances for Sit prompts, found {bench_count}")
 
     # Zero Sphere-Tree & Ball-Rock Gate in Nature
     nature = find_child_by_name(world, "Nature")
@@ -413,7 +483,7 @@ def validate_spatial_and_terrain(xml_root: ET.Element):
             if abs(tx) < 15.0 and abs(tz) < 70.0:
                 raise ValidationError(f"Tree overlaps bridge corridor at ({tx:.1f}, {tz:.1f})")
 
-    print(f"[PASS] Terrain & spatial geometry valid (Spawn on Bridgehead, 10 plateaus verified, {tree_count} multi-bough clear trees, 0 spheres)")
+    print(f"[PASS] Terrain & spatial geometry valid (Spawn on Bridgehead, 10 plateaus verified, {bench_count} BenchSeats, {tree_count} multi-bough clear trees, 0 spheres)")
 
 
 def validate_rojo():

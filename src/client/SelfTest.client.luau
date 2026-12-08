@@ -1,0 +1,562 @@
+--!strict
+-- SelfTest.client.luau
+-- Round 1 [SF-TEST] Interactive Audit Suite:
+-- Auto-runs in Roblox Studio printing [SF-TEST] PASS/FAIL lines to Output,
+-- and provides a tiny owner-only mobile "TEST" pill for live phone verification.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+
+local DEBUG = true
+local OWNER_USER_ID = 8574470392
+
+local localPlayer = Players.LocalPlayer
+local isStudio = RunService:IsStudio()
+local isOwner = (game.CreatorId > 0 and localPlayer.UserId == game.CreatorId) or (localPlayer.UserId == OWNER_USER_ID)
+if not (DEBUG and (isStudio or isOwner)) then
+	return
+end
+
+local playerGui = localPlayer:WaitForChild("PlayerGui", 15) :: PlayerGui
+local Modules = ReplicatedStorage:WaitForChild("Modules", 15)
+local GameConfig = require(Modules:WaitForChild("GameConfig"))
+local WorldLayout = require(Modules:WaitForChild("WorldLayout"))
+local InteractionRegistry = require(Modules:WaitForChild("InteractionRegistry"))
+local Remotes = ReplicatedStorage:WaitForChild("Remotes", 15)
+
+export type TestResult = {
+	passed: boolean,
+	element: string,
+	reason: string,
+}
+
+local lastResults: { TestResult } = {}
+local runningTest = false
+
+local testGui = Instance.new("ScreenGui")
+testGui.Name = "SolsticeSelfTestGui"
+testGui.ResetOnSpawn = false
+testGui.DisplayOrder = 40
+testGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+pcall(function()
+	(testGui :: any).ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
+end)
+testGui.Parent = playerGui
+
+local function addCorner(inst: Instance, r: number)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r)
+	c.Parent = inst
+end
+
+local function addStroke(inst: Instance, trans: number, col: Color3)
+	local s = Instance.new("UIStroke")
+	s.Color = col
+	s.Transparency = trans
+	s.Thickness = 1
+	s.Parent = inst
+end
+
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Name = "OwnerTestPill"
+toggleBtn.Position = UDim2.fromOffset(12, 48)
+toggleBtn.Size = UDim2.fromOffset(72, 26)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(22, 26, 36)
+toggleBtn.BackgroundTransparency = 0.22
+toggleBtn.Font = Enum.Font.GothamSemibold
+toggleBtn.Text = "TEST"
+toggleBtn.TextSize = 11
+toggleBtn.TextColor3 = Color3.fromRGB(242, 182, 102)
+toggleBtn.AutoButtonColor = true
+toggleBtn.Active = true
+toggleBtn.ZIndex = 30
+addCorner(toggleBtn, 999)
+addStroke(toggleBtn, 0.55, Color3.fromRGB(242, 182, 102))
+toggleBtn.Parent = testGui
+
+local panel = Instance.new("Frame")
+panel.Name = "SelfTestPanel"
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
+panel.Position = UDim2.fromScale(0.5, 0.5)
+panel.Size = UDim2.fromOffset(332, 310)
+panel.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+panel.BackgroundTransparency = 0.08
+panel.Active = true
+panel.Visible = false
+panel.ZIndex = 32
+addCorner(panel, 16)
+addStroke(panel, 0.65, Color3.fromRGB(230, 234, 242))
+panel.Parent = testGui
+
+local headerLbl = Instance.new("TextLabel")
+headerLbl.BackgroundTransparency = 1
+headerLbl.Position = UDim2.fromOffset(12, 10)
+headerLbl.Size = UDim2.new(1, -138, 0, 26)
+headerLbl.Font = Enum.Font.GothamSemibold
+headerLbl.Text = "[SF-TEST] Ready"
+headerLbl.TextSize = 13
+headerLbl.TextColor3 = Color3.fromRGB(246, 244, 238)
+headerLbl.TextXAlignment = Enum.TextXAlignment.Left
+headerLbl.ZIndex = 33
+headerLbl.Parent = panel
+
+local rerunBtn = Instance.new("TextButton")
+rerunBtn.Name = "TestRerunBtn"
+rerunBtn.Position = UDim2.new(1, -118, 0, 8)
+rerunBtn.Size = UDim2.fromOffset(64, 28)
+rerunBtn.BackgroundColor3 = Color3.fromRGB(110, 210, 172)
+rerunBtn.Font = Enum.Font.GothamSemibold
+rerunBtn.Text = "Run"
+rerunBtn.TextSize = 12
+rerunBtn.TextColor3 = Color3.fromRGB(20, 22, 28)
+rerunBtn.Active = true
+rerunBtn.ZIndex = 34
+addCorner(rerunBtn, 8)
+rerunBtn.Parent = panel
+
+local closePanelBtn = Instance.new("TextButton")
+closePanelBtn.Name = "TestCloseBtn"
+closePanelBtn.Position = UDim2.new(1, -46, 0, 8)
+closePanelBtn.Size = UDim2.fromOffset(34, 28)
+closePanelBtn.BackgroundColor3 = Color3.fromRGB(38, 44, 58)
+closePanelBtn.Font = Enum.Font.GothamSemibold
+closePanelBtn.Text = "X"
+closePanelBtn.TextSize = 12
+closePanelBtn.TextColor3 = Color3.fromRGB(244, 246, 250)
+closePanelBtn.Active = true
+closePanelBtn.ZIndex = 34
+addCorner(closePanelBtn, 8)
+closePanelBtn.Parent = panel
+
+local logScroll = Instance.new("ScrollingFrame")
+logScroll.Name = "TestLogList"
+logScroll.Position = UDim2.fromOffset(10, 44)
+logScroll.Size = UDim2.new(1, -20, 1, -54)
+logScroll.BackgroundTransparency = 1
+logScroll.BorderSizePixel = 0
+logScroll.ScrollBarThickness = 4
+logScroll.CanvasSize = UDim2.fromOffset(0, 0)
+logScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+logScroll.ZIndex = 33
+logScroll.Parent = panel
+
+local function waitFrames(count: number)
+	for _ = 1, count do
+		RunService.RenderStepped:Wait()
+	end
+end
+
+local function waitUntilReady()
+	local started = os.clock()
+	while (not InteractionRegistry.Ready or Workspace:GetAttribute("WorldReady") ~= true) and (os.clock() - started < 8.0) do
+		task.wait(0.1)
+	end
+	waitFrames(2)
+end
+
+local function isGuiChainVisible(obj: GuiObject): (boolean, string)
+	if not obj.Visible then
+		return false, obj.Name .. ".Visible=false"
+	end
+	local cur: Instance? = obj.Parent
+	while cur and cur ~= playerGui do
+		if cur:IsA("GuiObject") and not cur.Visible then
+			return false, "Ancestor " .. cur.Name .. ".Visible=false"
+		elseif cur:IsA("ScreenGui") and not cur.Enabled then
+			return false, "ScreenGui " .. cur.Name .. ".Enabled=false"
+		end
+		cur = cur.Parent
+	end
+	return true, "ok"
+end
+
+local function scrollButtonIntoView(sheetBody: ScrollingFrame?, btn: GuiObject)
+	if not sheetBody or not btn:IsDescendantOf(sheetBody) then
+		return
+	end
+	waitFrames(1)
+	local bodyTop = sheetBody.AbsolutePosition.Y
+	local bodyH = sheetBody.AbsoluteSize.Y
+	local btnTop = btn.AbsolutePosition.Y
+	local btnH = btn.AbsoluteSize.Y
+	if bodyH <= 0 then
+		return
+	end
+	local targetY = sheetBody.CanvasPosition.Y + (btnTop - bodyTop) - math.max(8, (bodyH - btnH) * 0.5)
+	sheetBody.CanvasPosition = Vector2.new(0, math.max(0, targetY))
+	waitFrames(2)
+end
+
+local function renderPanelResults(results: { TestResult })
+	for _, ch in ipairs(logScroll:GetChildren()) do
+		ch:Destroy()
+	end
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 4)
+	layout.Parent = logScroll
+
+	local passCount = 0
+	local failCount = 0
+	local ordered: { TestResult } = {}
+	for _, r in ipairs(results) do
+		if r.passed then
+			passCount += 1
+		else
+			failCount += 1
+			table.insert(ordered, r)
+		end
+	end
+	for _, r in ipairs(results) do
+		if r.passed then
+			table.insert(ordered, r)
+		end
+	end
+
+	headerLbl.Text = string.format("[SF-TEST] %d/%d PASS (%d FAIL)", passCount, #results, failCount)
+	headerLbl.TextColor3 = if failCount == 0 then Color3.fromRGB(110, 210, 172) else Color3.fromRGB(255, 132, 118)
+	toggleBtn.Text = if failCount == 0 then string.format("OK %d/%d", passCount, #results) else string.format("FAIL %d", failCount)
+	toggleBtn.TextColor3 = if failCount == 0 then Color3.fromRGB(110, 210, 172) else Color3.fromRGB(255, 132, 118)
+
+	for _, r in ipairs(ordered) do
+		local row = Instance.new("TextLabel")
+		row.BackgroundColor3 = if r.passed then Color3.fromRGB(24, 30, 40) else Color3.fromRGB(58, 28, 32)
+		row.BackgroundTransparency = 0.25
+		row.Size = UDim2.new(1, -6, 0, 24)
+		row.Font = Enum.Font.Code
+		row.TextSize = 11
+		row.TextXAlignment = Enum.TextXAlignment.Left
+		row.TextTruncate = Enum.TextTruncate.AtEnd
+		row.TextColor3 = if r.passed then Color3.fromRGB(218, 242, 228) else Color3.fromRGB(255, 186, 178)
+		row.Text = string.format(" %s | %s | %s", if r.passed then "PASS" else "FAIL", r.element, r.reason)
+		row.ZIndex = 34
+		addCorner(row, 6)
+		row.Parent = logScroll
+	end
+end
+
+local function runFullAudit(): { TestResult }
+	if runningTest then
+		return lastResults
+	end
+	runningTest = true
+	waitUntilReady()
+
+	local results: { TestResult } = {}
+	local function record(passed: boolean, element: string, reason: string)
+		table.insert(results, { passed = passed, element = element, reason = reason })
+		print(string.format("[SF-TEST] %s | %s | %s", if passed then "PASS" else "FAIL", element, reason))
+	end
+
+	local controls = InteractionRegistry.Controls
+	if not controls or not controls.GetHudGui then
+		record(false, "InteractionRegistry.Controls", "GlassHUD Controls not exported")
+		runningTest = false
+		return results
+	end
+
+	-- Hide test overlay & arrival veil while running hit-tests
+	testGui.Enabled = false
+	InteractionRegistry.TestMode = true
+	local arrivalGui = controls.GetArrivalGui() :: ScreenGui
+	local veil = controls.GetArrivalVeil() :: Frame
+	local wasVeilVis = veil.Visible
+	if wasVeilVis then
+		veil.Visible = false
+	end
+	local sheetBody = controls.GetSheetBody() :: ScrollingFrame
+	local snap = controls.SnapshotProfile()
+
+	local function checkRegisteredButton(id: string)
+		local entry = InteractionRegistry.Handlers[id]
+		if not entry then
+			record(false, id, "No handler registered")
+			return
+		end
+		local btn = entry.button
+		if not btn or not btn:IsDescendantOf(playerGui) then
+			record(false, id, "Button nil or not mounted in PlayerGui")
+			return
+		end
+		scrollButtonIntoView(sheetBody, btn)
+		local visOk, visReason = isGuiChainVisible(btn)
+		if not visOk then
+			record(false, id, visReason)
+			return
+		end
+		if not btn.Active then
+			record(false, id, "Button.Active=false")
+			return
+		end
+		local interactOk = true
+		pcall(function()
+			if (btn :: any).Interactable == false then
+				interactOk = false
+			end
+		end)
+		if not interactOk then
+			record(false, id, "Button.Interactable=false")
+			return
+		end
+		local sz = btn.AbsoluteSize
+		if sz.X <= 0 or sz.Y <= 0 then
+			record(false, id, string.format("Zero AbsoluteSize (%.0f, %.0f)", sz.X, sz.Y))
+			return
+		end
+		local cx = btn.AbsolutePosition.X + sz.X * 0.5
+		local cy = btn.AbsolutePosition.Y + sz.Y * 0.5
+		local hits = playerGui:GetGuiObjectsAtPosition(cx, cy)
+		local top = hits[1]
+		if not top then
+			record(false, id, string.format("GetGuiObjectsAtPosition returned empty at (%.0f, %.0f)", cx, cy))
+			return
+		end
+		if top ~= btn and not top:IsDescendantOf(btn) then
+			record(false, id, string.format("Blocked by %s (ZIndex=%d, Active=%s)", top:GetFullName(), top.ZIndex, tostring(top.Active)))
+			return
+		end
+		local okCall, callErr = pcall(entry.fn)
+		if not okCall then
+			record(false, id, "Handler error: " .. tostring(callErr))
+			return
+		end
+		record(true, id, string.format("topmost+handler ok (%dx%d)", math.round(sz.X), math.round(sz.Y)))
+	end
+
+	-- 1. Check mobile thumbstick/jump & topbar overlap safety
+	local cam = Workspace.CurrentCamera
+	local vp = if cam then cam.ViewportSize else Vector2.new(844, 390)
+	local biomePill = controls.GetBiomePill() :: Frame
+	local utilityBar = controls.GetUtilityBar() :: Frame
+	local bRight = biomePill.AbsolutePosition.X + biomePill.AbsoluteSize.X
+	local uLeft = utilityBar.AbsolutePosition.X
+	if bRight > uLeft - 2 then
+		record(false, "Layout_TopBarOverlap", string.format("BiomePill right %.0f overlaps UtilityStrip left %.0f", bRight, uLeft))
+	else
+		record(true, "Layout_TopBarOverlap", string.format("Clear gap %.0fpx", uLeft - bRight))
+	end
+
+	-- 2. Static Top Bar buttons (Note: test PovBtn & MenuBtn & PhotoQuickBtn cleanly)
+	controls.CloseSheet()
+	waitFrames(2)
+	checkRegisteredButton("PovBtn")
+	checkRegisteredButton("MenuBtn")
+	waitFrames(2)
+	-- Opening MenuBtn opens sheet; test Sheet Tabs & CloseSheetBtn
+	checkRegisteredButton("Tab_Seasons")
+	checkRegisteredButton("Tab_Sky")
+	checkRegisteredButton("Tab_Travel")
+	checkRegisteredButton("Tab_Journal")
+	checkRegisteredButton("Tab_Audio")
+	checkRegisteredButton("CloseSheetBtn")
+
+	-- 3. Seasons Tab
+	controls.SelectTab("Seasons")
+	waitFrames(2)
+	for _, sid in ipairs({ "Spring", "Summer", "Autumn", "Winter", "Auto" }) do
+		checkRegisteredButton("Season_" .. sid)
+		controls.SelectTab("Seasons")
+		waitFrames(1)
+	end
+
+	-- 4. Sky & Weather Tab
+	controls.SelectTab("Sky")
+	waitFrames(2)
+	for _, pid in ipairs(GameConfig.AtmosphereOrder) do
+		checkRegisteredButton("Sky_" .. pid)
+		controls.SelectTab("Sky")
+		waitFrames(1)
+	end
+	for _, wid in ipairs(GameConfig.WeatherOrder) do
+		checkRegisteredButton("Weather_" .. wid)
+		controls.SelectTab("Sky")
+		waitFrames(1)
+	end
+
+	-- 5. Travel Tab (8 landmarks)
+	controls.SelectTab("Travel")
+	waitFrames(2)
+	for _, lm in ipairs(WorldLayout.Landmarks) do
+		checkRegisteredButton("Travel_Visit_" .. lm.id)
+		controls.SelectTab("Travel")
+		waitFrames(1)
+	end
+
+	-- 6. Finds (Journal) Tab
+	controls.SelectJournalTab("Viewpoints")
+	waitFrames(2)
+	checkRegisteredButton("Journal_Viewpoints")
+	controls.SelectJournalTab("Viewpoints")
+	waitFrames(1)
+	for _, lm in ipairs(WorldLayout.Landmarks) do
+		checkRegisteredButton("Viewpoint_Go_" .. lm.id)
+		controls.SelectJournalTab("Viewpoints")
+		waitFrames(1)
+	end
+	checkRegisteredButton("Journal_Fish")
+
+	-- 7. Audio & Graphics Tab
+	controls.SelectTab("Audio")
+	waitFrames(2)
+	for _, tierId in ipairs(GameConfig.GraphicsOrder) do
+		checkRegisteredButton("Graphics_" .. tierId)
+		controls.SelectTab("Audio")
+		waitFrames(1)
+	end
+	for _, ch in ipairs(GameConfig.AudioChannels) do
+		checkRegisteredButton("Audio_" .. ch.id .. "_Minus")
+		checkRegisteredButton("Audio_" .. ch.id .. "_Plus")
+	end
+	checkRegisteredButton("Audio_Mute")
+	controls.SelectTab("Audio")
+	waitFrames(1)
+	controls.CloseSheet()
+	waitFrames(2)
+
+	-- 8. ContextActionPill across all 6 contexts + mobile Jump/Thumbstick clearance
+	local contextPill = controls.GetContextPill() :: TextButton
+	for _, ctxKind in ipairs({ "FishBite", "FishWait", "Gliding", "Kayak", "Sitting", "CanGlide" }) do
+		controls.SetTestContext(ctxKind)
+		waitFrames(2)
+		local pPos = contextPill.AbsolutePosition
+		local pSize = contextPill.AbsoluteSize
+		local hitsThumb = (pPos.X < 150) and ((pPos.Y + pSize.Y) > (vp.Y - 170))
+		local hitsJump = ((pPos.X + pSize.X) > (vp.X - 140)) and ((pPos.Y + pSize.Y) > (vp.Y - 160))
+		if hitsThumb or hitsJump then
+			record(false, "Context_" .. ctxKind .. "_MobileSafe", "Overlaps thumbstick or jump reserve zone")
+		else
+			record(true, "Context_" .. ctxKind .. "_MobileSafe", "Clear of thumbstick & jump zone")
+		end
+		checkRegisteredButton("ContextActionPill")
+	end
+	controls.ResetTestContext()
+	waitFrames(2)
+
+	-- 9. Photo Mode entry, Capsule controls & Hide / Tap-to-Restore
+	checkRegisteredButton("PhotoQuickBtn")
+	waitFrames(3)
+	checkRegisteredButton("Photo_FovDown")
+	checkRegisteredButton("Photo_FovUp")
+	checkRegisteredButton("Photo_BlurDown")
+	checkRegisteredButton("Photo_BlurUp")
+	for _, fdef in ipairs(GameConfig.PhotoFilters) do
+		checkRegisteredButton("Photo_Filter_" .. fdef.id)
+	end
+	checkRegisteredButton("Photo_SkyCycle")
+	checkRegisteredButton("Photo_SeasonCycle")
+	checkRegisteredButton("Photo_Snap")
+	checkRegisteredButton("Photo_Hide")
+	waitFrames(2)
+	checkRegisteredButton("PhotoRestoreCatcher")
+	waitFrames(2)
+	checkRegisteredButton("Photo_Done")
+	waitFrames(2)
+
+	-- 10. RemoteEvent End-to-End Wiring Verification (Server + Client listeners)
+	for _, rName in ipairs(GameConfig.RemoteNames) do
+		local rem = if Remotes then Remotes:FindFirstChild(rName) else nil
+		if not rem or not rem:IsA("RemoteEvent") then
+			record(false, "Remote_" .. rName, "Missing in ReplicatedStorage.Remotes")
+		else
+			local srv = rem:GetAttribute("ServerListener")
+			local cliList = InteractionRegistry.ClientRemotes[rName]
+			local hasServer = type(srv) == "string" and srv ~= ""
+			local hasClient = cliList ~= nil and #cliList > 0
+			if hasServer and hasClient then
+				record(true, "Remote_" .. rName, string.format("Server=%s, Client=%s", tostring(srv), table.concat(cliList, ",")))
+			else
+				record(false, "Remote_" .. rName, string.format("Server=%s, ClientCount=%d", tostring(srv), if cliList then #cliList else 0))
+			end
+		end
+	end
+
+	-- 11. Workspace ProximityPrompt Verification (Docks, Glider, Campfires, Fishing, Benches)
+	local promptCount = 0
+	local badPrompts = 0
+	for _, desc in ipairs(Workspace:GetDescendants()) do
+		if desc:IsA("ProximityPrompt") then
+			promptCount += 1
+			local parentOk = desc.Parent ~= nil and desc.Parent:IsA("BasePart")
+			local textOk = desc.ActionText ~= "" and desc.ObjectText ~= ""
+			local distOk = desc.MaxActivationDistance >= 4 and desc.MaxActivationDistance <= 20
+			local losOk = desc.RequiresLineOfSight == false
+			if not (parentOk and textOk and distOk and losOk) then
+				badPrompts += 1
+				record(
+					false,
+					"Prompt_" .. (if desc.Parent then desc.Parent.Name else desc.Name),
+					string.format("parentPart=%s text=%s dist=%.1f los=%s", tostring(parentOk), tostring(textOk), desc.MaxActivationDistance, tostring(desc.RequiresLineOfSight))
+				)
+			end
+		end
+	end
+	if promptCount >= 25 and badPrompts == 0 then
+		record(true, "Workspace_ProximityPrompts", string.format("%d prompts active & valid", promptCount))
+	elseif promptCount < 25 then
+		record(false, "Workspace_ProximityPrompts", string.format("Expected >=25 prompts, found %d", promptCount))
+	end
+
+	-- Restore state cleanly
+	controls.RestoreProfile(snap)
+	controls.CloseSheet()
+	controls.ExitPhotoMode()
+	controls.ResetTestContext()
+	if arrivalGui and arrivalGui.Parent and wasVeilVis then
+		veil.Visible = true
+	end
+	InteractionRegistry.TestMode = false
+	testGui.Enabled = true
+
+	local passCount = 0
+	local failCount = 0
+	for _, r in ipairs(results) do
+		if r.passed then
+			passCount += 1
+		else
+			failCount += 1
+		end
+	end
+	print(string.format("[SF-TEST] SUMMARY | %d/%d PASSED (%d FAILED)", passCount, #results, failCount))
+
+	lastResults = results
+	renderPanelResults(results)
+	runningTest = false
+	return results
+end
+
+toggleBtn.Activated:Connect(function()
+	if panel.Visible then
+		panel.Visible = false
+		return
+	end
+	if #lastResults == 0 then
+		task.spawn(function()
+			runFullAudit()
+			panel.Visible = true
+		end)
+	else
+		renderPanelResults(lastResults)
+		panel.Visible = true
+	end
+end)
+
+rerunBtn.Activated:Connect(function()
+	panel.Visible = false
+	task.spawn(function()
+		runFullAudit()
+		panel.Visible = true
+	end)
+end)
+
+closePanelBtn.Activated:Connect(function()
+	panel.Visible = false
+end)
+
+if isStudio then
+	task.spawn(function()
+		waitUntilReady()
+		task.wait(1.5)
+		runFullAudit()
+	end)
+end

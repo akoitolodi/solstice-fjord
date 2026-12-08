@@ -10,11 +10,14 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local localPlayer = Players.LocalPlayer
-local Modules = ReplicatedStorage:WaitForChild("Modules")
+local Modules = ReplicatedStorage:WaitForChild("Modules", 15)
 local GameConfig = require(Modules:WaitForChild("GameConfig"))
-local Remotes = ReplicatedStorage:WaitForChild("Remotes")
+local InteractionRegistry = require(Modules:WaitForChild("InteractionRegistry"))
+local Remotes = InteractionRegistry.WaitForChildSafe(ReplicatedStorage, "Remotes", 15) :: Folder
 local dataSyncRemote = Remotes:WaitForChild("DataSync") :: RemoteEvent
-local clientBus = ReplicatedStorage:WaitForChild("ClientBus") :: BindableEvent
+local clientBus = InteractionRegistry.WaitForChildSafe(ReplicatedStorage, "ClientBus", 15) :: BindableEvent
+
+InteractionRegistry.RegisterClientRemote(dataSyncRemote, "AtmosphereClient")
 
 local function ensureLightChild(className: string, preferredName: string): Instance
 	local existing = Lighting:FindFirstChildOfClass(className)
