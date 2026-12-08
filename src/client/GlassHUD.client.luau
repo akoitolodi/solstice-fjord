@@ -151,10 +151,18 @@ local function attachSiblingShadow(
 	sh.Active = false
 	sh.ZIndex = math.max(1, target.ZIndex - 1)
 	addCorner(sh, radius)
+	local targetConstraint = target:FindFirstChildOfClass("UISizeConstraint")
+	if targetConstraint then
+		local sc = Instance.new("UISizeConstraint")
+		sc.MinSize = targetConstraint.MinSize + Vector2.new(extraPx, extraPx)
+		sc.MaxSize = targetConstraint.MaxSize + Vector2.new(extraPx, extraPx)
+		sc.Parent = sh
+	end
+	local xOff = if target.AnchorPoint.X == 0 then -math.floor(extraPx * 0.5) else 0
 	local function sync()
 		sh.Visible = target.Visible
 		sh.Size = target.Size + UDim2.fromOffset(extraPx, extraPx)
-		sh.Position = target.Position + UDim2.fromOffset(0, yOffsetPx)
+		sh.Position = target.Position + UDim2.fromOffset(xOff, yOffsetPx)
 	end
 	sync()
 	target:GetPropertyChangedSignal("Visible"):Connect(sync)
@@ -296,7 +304,7 @@ addCorner(welcomeBox, 18)
 addStroke(welcomeBox, 0.25, C_AMBER, 1.5)
 addWarmGradient(welcomeBox)
 welcomeBox.Parent = veil
-attachSiblingShadow(veil, welcomeBox, 20, 10, 4, 0.85)
+local welcomeShadow = attachSiblingShadow(veil, welcomeBox, 20, 10, 4, 0.85)
 
 local welcomeSparkle = IconCatalog.AttachIcon(welcomeBox, "Sparkle", 16, C_AMBER, 13, Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0, 18))
 local wTitle = makeLabel(welcomeBox, "Solstice Fjord", 22, true, C_INK, 13)
@@ -319,6 +327,9 @@ task.spawn(function()
 	wStatus.Text = "Welcome to the bridge overlook"
 	task.wait(0.25)
 	clientBus:Fire({ type = "StartArrivalGlide" })
+	TweenService:Create(welcomeShadow, TweenInfo.new(0.55, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+		BackgroundTransparency = 1,
+	}):Play()
 	TweenService:Create(welcomeBox, TweenInfo.new(0.70, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
 		BackgroundTransparency = 1,
 	}):Play()
@@ -400,7 +411,7 @@ addCorner(toastFrame, 18)
 addStroke(toastFrame, 0.20, C_AMBER, 1.5)
 addWarmGradient(toastFrame)
 toastFrame.Parent = hudGui
-attachSiblingShadow(hudGui, toastFrame, 20, 8, 4, 0.84)
+local toastShadow = attachSiblingShadow(hudGui, toastFrame, 20, 8, 4, 0.84)
 
 local toastAccent = Instance.new("Frame")
 toastAccent.Size = UDim2.fromOffset(4, 32)
@@ -439,6 +450,7 @@ local function showToast(title: string, sub: string)
 	toastFrame.Visible = true
 	toastFrame.Position = UDim2.new(0.5, 0, 0, 66)
 	toastFrame.BackgroundTransparency = 0.05
+	toastShadow.BackgroundTransparency = 0.84
 	TweenService:Create(toastFrame, TweenInfo.new(0.28, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
 		Position = UDim2.new(0.5, 0, 0, 54),
 	}):Play()
@@ -446,6 +458,9 @@ local function showToast(title: string, sub: string)
 		if toastVersion ~= myVer then
 			return
 		end
+		TweenService:Create(toastShadow, TweenInfo.new(0.36, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+			BackgroundTransparency = 1,
+		}):Play()
 		local out = TweenService:Create(toastFrame, TweenInfo.new(0.36, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
 			BackgroundTransparency = 1,
 		})
@@ -528,6 +543,7 @@ sheetScale.Scale = 1.0
 sheetScale.Parent = sheet
 
 local photoBarScale: UIScale? = nil
+local photoShadowScale: UIScale? = nil
 local viewportConn: RBXScriptConnection? = nil
 
 local function updateSheetGeometry()
@@ -539,8 +555,12 @@ local function updateSheetGeometry()
 	local w = math.clamp(math.floor(vp.X - 24), 280, 444)
 	local h = math.clamp(math.floor(vp.Y - 92), 232, 328)
 	sheet.Size = UDim2.fromOffset(w, h)
+	local pbS = math.min(1, math.max(0.74, (vp.X - 16) / 352))
 	if photoBarScale then
-		photoBarScale.Scale = math.min(1, math.max(0.74, (vp.X - 16) / 352))
+		photoBarScale.Scale = pbS
+	end
+	if photoShadowScale then
+		photoShadowScale.Scale = pbS
 	end
 end
 
@@ -1553,7 +1573,11 @@ addCorner(photoBar, 20)
 addStroke(photoBar, 0.25, C_BORDER, 1.5)
 addWarmGradient(photoBar)
 photoBar.Parent = hudGui
-attachSiblingShadow(hudGui, photoBar, 22, 10, 4, 0.84)
+local photoShadow = attachSiblingShadow(hudGui, photoBar, 22, 10, 4, 0.84)
+
+local psScale = Instance.new("UIScale")
+psScale.Parent = photoShadow
+photoShadowScale = psScale
 
 local pbScale = Instance.new("UIScale")
 pbScale.Parent = photoBar
