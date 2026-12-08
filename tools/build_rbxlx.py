@@ -784,45 +784,62 @@ def is_clear_of_trails_and_landmarks(x: float, z: float, min_dist: float = 16.0)
 
 def build_realistic_evergreen(parent: ET.Element, name: str, x: float, y: float, z: float, scale: float, rng: random.Random):
     tm = make_model(parent, name)
-    trunk_h = (13.5 + rng.uniform(-1.5, 2.2)) * scale
-    tilt_x = rng.uniform(-0.075, 0.075)
-    tilt_z = rng.uniform(-0.075, 0.075)
+    embed = 3.2
+    above_h = (15.0 + rng.uniform(-1.5, 2.5)) * scale
+    trunk_h = above_h + embed
+    trunk_mid_y = y - embed + trunk_h * 0.5
+    tilt_x = rng.uniform(-0.04, 0.04)
+    tilt_z = rng.uniform(-0.04, 0.04)
+    trunk_ry = rng.uniform(0, 6.28)
+    trunk_cf = cframe_from_euler(x, trunk_mid_y, z, tilt_x, trunk_ry, math.pi / 2.0 + tilt_z)
+    ax, ay, az = trunk_cf[3], trunk_cf[6], trunk_cf[9]
+
     make_vertical_cylinder(
         tm,
         "Trunk",
-        1.30 * scale,
+        1.35 * scale,
         trunk_h,
         x,
-        y + trunk_h * 0.5 - 3.5,
+        trunk_mid_y,
         z,
         (84, 58, 40),
         "Wood",
-        ry=rng.uniform(0, 6.28),
+        ry=trunk_ry,
         tilt_x=tilt_x,
         tilt_z=tilt_z,
     )
 
     is_snowy = y >= 72.0
-    n_tiers = rng.choice((4, 5, 5, 6))
+    n_tiers = 6
+    canopy_start_y = y + above_h * 0.24
+    canopy_end_y = y + above_h * 0.96
+    step_y = (canopy_end_y - canopy_start_y) / (n_tiers - 1)
+    base_yaw = rng.uniform(0, math.pi * 2.0)
     b_idx = 0
+
     for t_i in range(n_tiers):
-        frac = t_i / max(1, n_tiers - 1)
-        span = _lerp(8.8, 2.1, frac) * scale * rng.uniform(0.92, 1.08)
-        thick = _lerp(1.45, 0.95, frac) * scale
-        dy = _lerp(5.4, 14.8, frac) * scale
-        col = (224, 236, 248) if (is_snowy and t_i >= n_tiers // 2) else ((42, 82, 50) if t_i % 2 == 0 else (34, 70, 44))
-        mat = "Marble" if (is_snowy and t_i >= n_tiers // 2) else "LeafyGrass"
+        frac = t_i / (n_tiers - 1)
+        tier_y = canopy_start_y + t_i * step_y
+        s_along = (tier_y - trunk_mid_y) / max(0.5, ay)
+        cx = x + ax * s_along
+        cz = z + az * s_along
+        span = _lerp(9.2, 2.0, frac ** 0.92) * scale * rng.uniform(0.95, 1.05)
+        depth = span * rng.uniform(0.76, 0.88)
+        thick = step_y * _lerp(1.38, 1.24, frac)
+        is_snow_tier = is_snowy and (t_i >= n_tiers // 2)
+        col = (224, 236, 248) if is_snow_tier else ((42, 82, 50) if t_i % 2 == 0 else (34, 70, 44))
+        mat = "Marble" if is_snow_tier else "LeafyGrass"
         for sub in range(2):
             b_idx += 1
-            yaw = rng.uniform(0, math.pi) + sub * (math.pi * 0.5)
-            droop = rng.uniform(-0.20, 0.20)
-            ox = rng.uniform(-0.35, 0.35) * scale + tilt_z * dy * 0.35
-            oz = rng.uniform(-0.35, 0.35) * scale - tilt_x * dy * 0.35
+            yaw = base_yaw + t_i * 0.48 + sub * (math.pi * 0.25)
+            droop = rng.uniform(-0.08, 0.08)
+            ox = rng.uniform(-0.10, 0.10) * scale * (1.0 - frac * 0.7)
+            oz = rng.uniform(-0.10, 0.10) * scale * (1.0 - frac * 0.7)
             make_part(
                 tm,
                 f"EvergreenBough_{b_idx}",
-                (span, thick, span * rng.uniform(0.60, 0.72)),
-                cframe_from_euler(x + ox, y + dy - 1.5, z + oz, droop, yaw, -droop),
+                (span, thick, depth),
+                cframe_from_euler(cx + ox, tier_y, cz + oz, droop, yaw, -droop),
                 col,
                 mat,
                 can_collide=False,
@@ -830,6 +847,23 @@ def build_realistic_evergreen(parent: ET.Element, name: str, x: float, y: float,
                 can_touch=False,
                 can_query=False,
             )
+
+    tip_y = canopy_end_y + step_y * 0.42
+    s_tip = (tip_y - trunk_mid_y) / max(0.5, ay)
+    tip_col = (224, 236, 248) if is_snowy else (34, 70, 44)
+    tip_mat = "Marble" if is_snowy else "LeafyGrass"
+    make_part(
+        tm,
+        f"EvergreenBough_{b_idx + 1}",
+        (1.55 * scale, step_y * 1.15, 1.55 * scale),
+        cframe_from_euler(x + ax * s_tip, tip_y, z + az * s_tip, 0.0, base_yaw + 0.4, 0.0),
+        tip_col,
+        tip_mat,
+        can_collide=False,
+        cast_shadow=False,
+        can_touch=False,
+        can_query=False,
+    )
 
 
 def build_realistic_deciduous(
@@ -846,39 +880,50 @@ def build_realistic_deciduous(
     leaf_mat: str = "LeafyGrass",
 ):
     tm = make_model(parent, name)
-    trunk_h = (10.5 + rng.uniform(-1.0, 1.8)) * scale
-    tilt_x = rng.uniform(-0.075, 0.075)
-    tilt_z = rng.uniform(-0.075, 0.075)
+    embed = 3.2
+    above_h = (9.6 + rng.uniform(-0.8, 1.4)) * scale
+    trunk_h = above_h + embed
+    trunk_mid_y = y - embed + trunk_h * 0.5
+    tilt_x = rng.uniform(-0.04, 0.04)
+    tilt_z = rng.uniform(-0.04, 0.04)
+    trunk_ry = rng.uniform(0, 6.28)
+    trunk_cf = cframe_from_euler(x, trunk_mid_y, z, tilt_x, trunk_ry, math.pi / 2.0 + tilt_z)
+    ax, ay, az = trunk_cf[3], trunk_cf[6], trunk_cf[9]
+
     make_vertical_cylinder(
         tm,
         "Trunk",
-        1.15 * scale,
+        1.20 * scale,
         trunk_h,
         x,
-        y + trunk_h * 0.5 - 3.0,
+        trunk_mid_y,
         z,
         (98, 72, 52),
         "Wood",
-        ry=rng.uniform(0, 6.28),
+        ry=trunk_ry,
         tilt_x=tilt_x,
         tilt_z=tilt_z,
     )
+
+    crown_y = y + above_h - 1.4 * scale
+    s_crown = (crown_y - trunk_mid_y) / max(0.5, ay)
+    cx = x + ax * s_crown
+    cz = z + az * s_crown
     clusters = [
-        (-2.2 * scale, 7.6 * scale, 1.2 * scale, 6.2 * scale, 3.6 * scale, 5.8 * scale),
-        (2.4 * scale, 8.0 * scale, -1.0 * scale, 5.8 * scale, 3.8 * scale, 6.0 * scale),
-        (0.2 * scale, 9.4 * scale, 2.0 * scale, 6.4 * scale, 3.6 * scale, 5.4 * scale),
-        (-0.8 * scale, 9.8 * scale, -2.0 * scale, 5.4 * scale, 3.4 * scale, 5.6 * scale),
-        (0.0, 10.6 * scale, 0.0, 5.8 * scale, 3.4 * scale, 5.2 * scale),
+        (0.0, 0.4 * scale, 0.0, 6.4 * scale, 4.4 * scale, 6.2 * scale),
+        (-2.0 * scale, -0.3 * scale, 1.3 * scale, 5.6 * scale, 3.8 * scale, 5.4 * scale),
+        (2.1 * scale, -0.1 * scale, -1.2 * scale, 5.6 * scale, 3.8 * scale, 5.6 * scale),
+        (0.9 * scale, 0.9 * scale, 1.8 * scale, 5.4 * scale, 3.6 * scale, 5.2 * scale),
+        (-1.1 * scale, 1.1 * scale, -1.8 * scale, 5.2 * scale, 3.5 * scale, 5.2 * scale),
+        (0.0, 2.0 * scale, 0.0, 5.0 * scale, 3.2 * scale, 4.8 * scale),
     ]
-    if rng.random() < 0.45:
-        clusters.append((rng.uniform(-1.5, 1.5) * scale, 11.2 * scale, rng.uniform(-1.5, 1.5) * scale, 4.6 * scale, 3.0 * scale, 4.4 * scale))
     for idx, (ox, oy, oz, sx, sy, sz) in enumerate(clusters):
         col = col_a if idx % 2 == 0 else col_b
         make_part(
             tm,
             f"{leaf_prefix}_{idx+1}",
-            (sx * rng.uniform(0.9, 1.12), sy, sz * rng.uniform(0.9, 1.12)),
-            cframe_from_euler(x + ox, y + oy - 1.2, z + oz, rng.uniform(-0.24, 0.24), rng.uniform(0, 6.28), rng.uniform(-0.24, 0.24)),
+            (sx * rng.uniform(0.94, 1.08), sy, sz * rng.uniform(0.94, 1.08)),
+            cframe_from_euler(cx + ox, crown_y + oy, cz + oz, rng.uniform(-0.14, 0.14), rng.uniform(0, 6.28), rng.uniform(-0.14, 0.14)),
             col,
             leaf_mat,
             can_collide=False,
@@ -921,8 +966,8 @@ def build_nature_scatter(world_root: ET.Element):
                 z,
                 scale,
                 "SpringLeaf",
-                (252, 178, 206),
-                (255, 214, 230),
+                (236, 152, 186),
+                (246, 186, 208),
                 rng,
                 leaf_mat="SmoothPlastic",
             )

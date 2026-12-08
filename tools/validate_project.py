@@ -545,8 +545,13 @@ def validate_luau_and_contracts(xml_root: ET.Element):
     for req_p1 in ("AssetCatalog.luau", "AssetLoader.luau"):
         if req_p1 not in sources:
             raise ValidationError(f"Missing Part 1 file: {req_p1}")
-    if "SolsticeAssetLog" not in sources.get("AssetLoader.luau", ""):
+    al_src = sources.get("AssetLoader.luau", "")
+    if "SolsticeAssetLog" not in al_src:
         raise ValidationError("AssetLoader.luau missing SolsticeAssetLog Workspace attribute")
+    if "model.PrimaryPart = nil" not in al_src:
+        raise ValidationError("AssetLoader.luau must clear model.PrimaryPart = nil so WorldPivot controls orientation")
+    if "model.PrimaryPart = first" in al_src:
+        raise ValidationError("AssetLoader.luau must not assign model.PrimaryPart = first (causes sideways tree tipping)")
     tm_src = sources.get("TerrainMath.luau", "")
     if "TerrainMath.slopeAt" not in tm_src:
         raise ValidationError("TerrainMath.luau missing slopeAt")
@@ -671,6 +676,19 @@ def validate_spatial_and_terrain(xml_root: ET.Element):
     if lh is None or find_child_by_name(lh, "LighthouseBeaconPivot") is None:
         raise ValidationError("HeadlandLighthouse missing LighthouseBeaconPivot")
 
+    def part_y_bounds(p_el: ET.Element):
+        cf = p_el.find("./Properties/CoordinateFrame[@name='CFrame']")
+        sz = p_el.find("./Properties/Vector3[@name='size']")
+        cy = float(cf.find("Y").text)
+        r10 = float(cf.find("R10").text)
+        r11 = float(cf.find("R11").text)
+        r12 = float(cf.find("R12").text)
+        sx = float(sz.find("X").text)
+        sy = float(sz.find("Y").text)
+        sz_v = float(sz.find("Z").text)
+        ey = 0.5 * (abs(r10) * sx + abs(r11) * sy + abs(r12) * sz_v)
+        return (cy - ey, cy + ey, cy)
+
     tree_count = 0
     for item in nature.findall("./Item"):
         iname = get_item_name(item)
@@ -683,6 +701,26 @@ def validate_spatial_and_terrain(xml_root: ET.Element):
             tx, tz = float(tcf.find("X").text), float(tcf.find("Z").text)
             if abs(tx) < 15.0 and abs(tz) < 70.0:
                 raise ValidationError(f"Tree overlaps bridge corridor at ({tx:.1f}, {tz:.1f})")
+
+            _, trunk_top_y, _ = part_y_bounds(trunk)
+            intervals = []
+            for p_el in item.findall("./Item"):
+                pclass = p_el.attrib.get("class", "")
+                if pclass in ("Part", "WedgePart", "CornerWedgePart", "MeshPart") and get_item_name(p_el) != "Trunk":
+                    intervals.append(part_y_bounds(p_el))
+            if len(intervals) < 4:
+                raise ValidationError(f"{iname} has too few foliage parts ({len(intervals)})")
+            intervals.sort(key=lambda iv: iv[0])
+            if intervals[0][0] >= trunk_top_y - 0.5:
+                raise ValidationError(f"{iname} lowest foliage floats above trunk top ({intervals[0][0]:.2f} >= {trunk_top_y - 0.5:.2f})")
+            running_max = intervals[0][1]
+            for lo, hi, _ in intervals[1:]:
+                if lo > running_max - 0.08:
+                    raise ValidationError(f"{iname} has floating foliage gap ({lo:.2f} > {running_max - 0.08:.2f})")
+                running_max = max(running_max, hi)
+            max_foliage_cy = max(cy for _, _, cy in intervals)
+            if max_foliage_cy > trunk_top_y + 2.8:
+                raise ValidationError(f"{iname} foliage top floats above trunk top ({max_foliage_cy:.2f} > {trunk_top_y + 2.8:.2f})")
 
     print(f"[PASS] Terrain & spatial geometry valid (Spawn on Bridgehead, 10 plateaus verified, {bench_count} BenchSeats, {tree_count} multi-bough clear trees, 0 spheres)")
 

@@ -38,6 +38,7 @@ local ALLOWED_CLASSES: { [string]: boolean } = {
 	CornerWedgePart = true,
 	TrussPart = true,
 	UnionOperation = true,
+	IntersectOperation = true,
 	SpecialMesh = true,
 	SurfaceAppearance = true,
 	Decal = true,
@@ -108,24 +109,171 @@ local function sanitizeModel(root: Model, slotName: string, slotDef: AssetCatalo
 	return partCount, keptLights, formatRemoved(removedCounts)
 end
 
+local function computeModelWorldAABB(model: Model): (Vector3, Vector3, boolean)
+	local minX, minY, minZ = math.huge, math.huge, math.huge
+	local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
+	local found = false
+
+	local function includePart(inst: BasePart)
+		found = true
+		local cf = inst.CFrame
+		local hs = inst.Size * 0.5
+		local ex = math.abs(cf.XVector.X) * hs.X + math.abs(cf.YVector.X) * hs.Y + math.abs(cf.ZVector.X) * hs.Z
+		local ey = math.abs(cf.XVector.Y) * hs.X + math.abs(cf.YVector.Y) * hs.Y + math.abs(cf.ZVector.Y) * hs.Z
+		local ez = math.abs(cf.XVector.Z) * hs.X + math.abs(cf.YVector.Z) * hs.Y + math.abs(cf.ZVector.Z) * hs.Z
+		local p = cf.Position
+		if p.X - ex < minX then minX = p.X - ex end
+		if p.Y - ey < minY then minY = p.Y - ey end
+		if p.Z - ez < minZ then minZ = p.Z - ez end
+		if p.X + ex > maxX then maxX = p.X + ex end
+		if p.Y + ey > maxY then maxY = p.Y + ey end
+		if p.Z + ez > maxZ then maxZ = p.Z + ez end
+	end
+
+	for _, inst in ipairs(model:GetDescendants()) do
+		if inst:IsA("BasePart") and inst.Transparency < 0.99 then
+			includePart(inst)
+		end
+	end
+	if not found then
+		for _, inst in ipairs(model:GetDescendants()) do
+			if inst:IsA("BasePart") then
+				includePart(inst)
+			end
+		end
+	end
+	if not found then
+		return Vector3.zero, Vector3.zero, false
+	end
+	return Vector3.new(minX, minY, minZ), Vector3.new(maxX, maxY, maxZ), true
+end
+
+local function ensureTreeUpright(model: Model): (boolean, Vector3)
+	local trunkSum = Vector3.zero
+	local trunkWeight = 0
+	local canopySum = Vector3.zero
+	local canopyWeight = 0
+
+	for _, inst in ipairs(model:GetDescendants()) do
+		if inst:IsA("BasePart") and inst.Transparency < 0.99 then
+			local lowerName = string.lower(inst.Name)
+			local w = math.max(0.1, inst.Size.X * inst.Size.Y * inst.Size.Z)
+			local isCanopy = string.find(lowerName, "leaf") ~= nil
+				or string.find(lowerName, "leaves") ~= nil
+				or string.find(lowerName, "foliage") ~= nil
+				or string.find(lowerName, "canopy") ~= nil
+				or string.find(lowerName, "blossom") ~= nil
+				or string.find(lowerName, "crown") ~= nil
+				or string.find(lowerName, "bough") ~= nil
+				or string.find(lowerName, "bush") ~= nil
+				or inst.Material == Enum.Material.LeafyGrass
+				or (inst.Color.G > inst.Color.R * 1.08 and inst.Color.G > inst.Color.B * 1.08)
+
+			if isCanopy then
+				canopySum += inst.Position * w
+				canopyWeight += w
+			else
+				local isTrunk = string.find(lowerName, "trunk") ~= nil
+					or string.find(lowerName, "bark") ~= nil
+					or string.find(lowerName, "wood") ~= nil
+					or string.find(lowerName, "branch") ~= nil
+					or string.find(lowerName, "stem") ~= nil
+					or string.find(lowerName, "log") ~= nil
+					or string.find(lowerName, "root") ~= nil
+					or inst.Material == Enum.Material.Wood
+					or inst.Material == Enum.Material.WoodPlanks
+					or (inst.Color.R > inst.Color.G * 1.05 and inst.Color.G > inst.Color.B * 1.05)
+				if isTrunk then
+					trunkSum += inst.Position * w
+					trunkWeight += w
+				end
+			end
+		end
+	end
+
+	if trunkWeight <= 0 or canopyWeight <= 0 then
+		return false, Vector3.yAxis
+	end
+
+	local trunkCenter = trunkSum / trunkWeight
+	local canopyCenter = canopySum / canopyWeight
+	local diff = canopyCenter - trunkCenter
+	if diff.Magnitude < 1.0 then
+		return false, Vector3.yAxis
+	end
+
+	local upDir = diff.Unit
+	if upDir.Y >= 0.55 then
+		return false, upDir
+	end
+
+	local rotCF: CFrame
+	if upDir:Dot(Vector3.new(1, 0, 0)) >= 0.78 then
+		rotCF = CFrame.Angles(0, 0, math.pi * 0.5)
+	elseif upDir:Dot(Vector3.new(-1, 0, 0)) >= 0.78 then
+		rotCF = CFrame.Angles(0, 0, -math.pi * 0.5)
+	elseif upDir:Dot(Vector3.new(0, 0, 1)) >= 0.78 then
+		rotCF = CFrame.Angles(-math.pi * 0.5, 0, 0)
+	elseif upDir:Dot(Vector3.new(0, 0, -1)) >= 0.78 then
+		rotCF = CFrame.Angles(math.pi * 0.5, 0, 0)
+	elseif upDir:Dot(Vector3.new(0, -1, 0)) >= 0.78 then
+		rotCF = CFrame.Angles(math.pi, 0, 0)
+	else
+		local axis = upDir:Cross(Vector3.yAxis)
+		if axis.Magnitude > 1e-4 then
+			rotCF = CFrame.fromAxisAngle(axis.Unit, math.acos(math.clamp(upDir.Y, -1, 1)))
+		else
+			rotCF = CFrame.Angles(math.pi, 0, 0)
+		end
+	end
+
+	local origin = (trunkCenter + canopyCenter) * 0.5
+	local transform = CFrame.new(origin) * rotCF * CFrame.new(-origin)
+	for _, inst in ipairs(model:GetDescendants()) do
+		if inst:IsA("BasePart") then
+			inst.CFrame = transform * inst.CFrame
+		end
+	end
+	return true, upDir
+end
+
 local function configureNormalizedParts(
 	model: Model,
 	slotName: string,
 	slotDef: AssetCatalog.AssetSlotDef
-): (number, boolean)
-	local bbCF, bbSize = model:GetBoundingBox()
+): (number, boolean, Vector3, Vector3, boolean)
+	model.PrimaryPart = nil
+
+	local uprightFixed = false
+	local rawUp = Vector3.yAxis
+	if slotDef.category == "Tree" then
+		uprightFixed, rawUp = ensureTreeUpright(model)
+	end
+
+	local rawMin, rawMax, okBB = computeModelWorldAABB(model)
+	if not okBB then
+		return 0, false, Vector3.zero, rawUp, uprightFixed
+	end
+
+	local rawSize = rawMax - rawMin
+	model.WorldPivot = CFrame.new((rawMin.X + rawMax.X) * 0.5, rawMin.Y, (rawMin.Z + rawMax.Z) * 0.5)
+
 	local targetH = (slotDef.minHeight + slotDef.maxHeight) * 0.5
-	local factor = targetH / math.max(0.5, bbSize.Y)
+	local factor = math.clamp(targetH / math.max(0.5, rawSize.Y), 0.02, 40.0)
 	pcall(function()
-		model:ScaleTo(math.clamp(factor, 0.02, 40.0))
+		model:ScaleTo(factor)
 	end)
 
-	bbCF, bbSize = model:GetBoundingBox()
-	local bottomY = bbCF.Position.Y - bbSize.Y * 0.5
-	model.WorldPivot = CFrame.new(bbCF.Position.X, bottomY, bbCF.Position.Z)
+	local normMin, normMax = computeModelWorldAABB(model)
+	local normSize = normMax - normMin
+	local bottomY = normMin.Y
 
 	local partCount = 0
 	local hasTexturedCanopy = false
+	local baseXSum = 0
+	local baseZSum = 0
+	local baseW = 0
+
 	for _, inst in ipairs(model:GetDescendants()) do
 		if inst:IsA("BasePart") then
 			partCount += 1
@@ -146,7 +294,7 @@ local function configureNormalizedParts(
 					or string.find(lowerName, "blossom") ~= nil
 					or string.find(lowerName, "crown") ~= nil
 					or string.find(lowerName, "bough") ~= nil
-				local relY = (inst.Position.Y - bottomY) / math.max(0.5, bbSize.Y)
+				local relY = (inst.Position.Y - bottomY) / math.max(0.5, normSize.Y)
 				if looksLikeCanopyName or relY >= 0.44 then
 					inst.CanCollide = false
 					inst.CanTouch = false
@@ -165,17 +313,22 @@ local function configureNormalizedParts(
 				else
 					inst.CanCollide = true
 					inst:SetAttribute("SolsticePartRole", "Trunk")
+					if relY < 0.25 then
+						local w = math.max(0.1, inst.Size.X * inst.Size.Y * inst.Size.Z)
+						baseXSum += inst.Position.X * w
+						baseZSum += inst.Position.Z * w
+						baseW += w
+					end
 				end
 			end
 		end
 	end
-	if partCount > 0 and not model.PrimaryPart then
-		local first = model:FindFirstChildWhichIsA("BasePart", true)
-		if first then
-			model.PrimaryPart = first
-		end
-	end
-	return partCount, hasTexturedCanopy
+
+	local pivX = if baseW > 0 then baseXSum / baseW else (normMin.X + normMax.X) * 0.5
+	local pivZ = if baseW > 0 then baseZSum / baseW else (normMin.Z + normMax.Z) * 0.5
+	model.WorldPivot = CFrame.new(pivX, bottomY, pivZ)
+
+	return partCount, hasTexturedCanopy, normSize, rawUp, uprightFixed
 end
 
 local function loadSlotTemplate(slotName: string, slotDef: AssetCatalog.AssetSlotDef): TemplateInfo?
@@ -215,12 +368,19 @@ local function loadSlotTemplate(slotName: string, slotDef: AssetCatalog.AssetSlo
 		return nil
 	end
 
-	local normCount, texturedCanopy = configureNormalizedParts(model, slotName, slotDef)
+	local normCount, texturedCanopy, normSize, rawUp, uprightFixed = configureNormalizedParts(model, slotName, slotDef)
 	logAsset(
 		string.format(
-			"[SF-ASSET] OK | %s | %d | removed=%s texturedCanopy=%s | %d parts",
+			"[SF-ASSET] OK | %s | %d | size=%.0fx%.0fx%.0f up=%.2f,%.2f,%.2f fix=%s | removed=%s texturedCanopy=%s | %d parts",
 			slotName,
 			slotDef.id,
+			normSize.X,
+			normSize.Y,
+			normSize.Z,
+			rawUp.X,
+			rawUp.Y,
+			rawUp.Z,
+			if uprightFixed then "yes" else "no",
 			removedStr,
 			tostring(texturedCanopy),
 			normCount
@@ -326,6 +486,7 @@ function AssetLoader.LoadAndPlace(worldFolder: Instance)
 
 		local clone = tpl.model:Clone()
 		clone.Name = instName
+		clone.PrimaryPart = nil
 		pcall(function()
 			clone:ScaleTo(math.clamp(clone:GetScale() * scaleMul, 0.02, 40.0))
 		end)
@@ -338,7 +499,7 @@ function AssetLoader.LoadAndPlace(worldFolder: Instance)
 					cIdx += 1
 					d:SetAttribute("SolsticeFoliageGroup", foliageGroup)
 					if cherryTint then
-						d.Color = if cIdx % 2 == 0 then Color3.fromRGB(252, 176, 206) else Color3.fromRGB(255, 214, 230)
+						d.Color = if cIdx % 2 == 0 then Color3.fromRGB(236, 152, 186) else Color3.fromRGB(246, 186, 208)
 						local sm = d:FindFirstChildOfClass("SpecialMesh")
 						if sm then
 							sm.VertexColor = Vector3.new(1, 0.72, 0.84)

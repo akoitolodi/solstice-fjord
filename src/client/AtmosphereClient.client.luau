@@ -612,7 +612,7 @@ local function applySeasonWorld(s: GameConfig.SeasonDef)
 					targetCol = s.deciduousB
 					if not entry.isLoaded then p.Material = Enum.Material.LeafyGrass end
 				else
-					targetCol = if entry.altBit then Color3.fromRGB(252, 178, 206) else Color3.fromRGB(255, 214, 230)
+					targetCol = if entry.altBit then Color3.fromRGB(236, 152, 186) else Color3.fromRGB(246, 186, 208)
 					if not entry.isLoaded then p.Material = Enum.Material.SmoothPlastic end
 				end
 			elseif entry.group == "AutumnZone" then
