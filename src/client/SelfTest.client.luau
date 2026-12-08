@@ -7,11 +7,14 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local TextChatService = game:GetService("TextChatService")
 local Workspace = game:GetService("Workspace")
 
+local OWNER_USER_ID = 8574470392
 local localPlayer = Players.LocalPlayer
 local isStudio = RunService:IsStudio()
-if not isStudio then
+local isOwner = (game.CreatorId > 0 and localPlayer.UserId == game.CreatorId) or (localPlayer.UserId == OWNER_USER_ID)
+if not isStudio and not isOwner then
 	return
 end
 
@@ -36,6 +39,7 @@ testGui.Name = "SolsticeSelfTestGui"
 testGui.ResetOnSpawn = false
 testGui.DisplayOrder = 40
 testGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+testGui.Enabled = isStudio
 pcall(function()
 	(testGui :: any).ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets
 end)
@@ -67,6 +71,7 @@ toggleBtn.TextSize = 11
 toggleBtn.TextColor3 = Color3.fromRGB(242, 182, 102)
 toggleBtn.AutoButtonColor = true
 toggleBtn.Active = true
+toggleBtn.Visible = isStudio
 toggleBtn.ZIndex = 30
 addCorner(toggleBtn, 999)
 addStroke(toggleBtn, 0.55, Color3.fromRGB(242, 182, 102))
@@ -285,6 +290,118 @@ local function renderPanelResults(results: { TestResult })
 		rp.Parent = row
 		row.Parent = logScroll
 	end
+
+	local rawAssetLog = Workspace:GetAttribute("SolsticeAssetLog")
+	if type(rawAssetLog) == "string" and rawAssetLog ~= "" then
+		local blankCount = 0
+		for _, ln in ipairs(string.split(rawAssetLog, "\n")) do
+			if string.find(ln, "FALLBACK", 1, true) then
+				blankCount += 1
+			elseif ln ~= "" then
+				orderIdx += 1
+				local isFail = string.find(ln, "FAIL", 1, true) ~= nil
+				local aRow = Instance.new("TextLabel")
+				aRow.BackgroundColor3 = if isFail then Color3.fromRGB(58, 28, 32) else Color3.fromRGB(28, 36, 46)
+				aRow.BackgroundTransparency = 0.20
+				aRow.Size = UDim2.new(1, -6, 0, 22)
+				aRow.AutomaticSize = Enum.AutomaticSize.Y
+				aRow.Font = Enum.Font.Code
+				aRow.TextSize = 11
+				aRow.TextWrapped = true
+				aRow.TextXAlignment = Enum.TextXAlignment.Left
+				aRow.TextColor3 = if isFail then Color3.fromRGB(255, 186, 178) else Color3.fromRGB(238, 214, 152)
+				aRow.Text = ln
+				aRow.LayoutOrder = orderIdx
+				aRow.ZIndex = 34
+				addCorner(aRow, 6)
+				local ap = Instance.new("UIPadding")
+				ap.PaddingLeft = UDim.new(0, 6)
+				ap.PaddingRight = UDim.new(0, 6)
+				ap.PaddingTop = UDim.new(0, 3)
+				ap.PaddingBottom = UDim.new(0, 3)
+				ap.Parent = aRow
+				aRow.Parent = logScroll
+			end
+		end
+		if blankCount > 0 then
+			orderIdx += 1
+			local bRow = Instance.new("TextLabel")
+			bRow.BackgroundColor3 = Color3.fromRGB(26, 30, 38)
+			bRow.BackgroundTransparency = 0.25
+			bRow.Size = UDim2.new(1, -6, 0, 22)
+			bRow.AutomaticSize = Enum.AutomaticSize.Y
+			bRow.Font = Enum.Font.Code
+			bRow.TextSize = 11
+			bRow.TextWrapped = true
+			bRow.TextXAlignment = Enum.TextXAlignment.Left
+			bRow.TextColor3 = Color3.fromRGB(196, 204, 218)
+			bRow.Text = string.format("[SF-ASSET] FALLBACK | %d blank slots using procedural fallback", blankCount)
+			bRow.LayoutOrder = orderIdx
+			bRow.ZIndex = 34
+			addCorner(bRow, 6)
+			local bp = Instance.new("UIPadding")
+			bp.PaddingLeft = UDim.new(0, 6)
+			bp.PaddingRight = UDim.new(0, 6)
+			bp.PaddingTop = UDim.new(0, 3)
+			bp.PaddingBottom = UDim.new(0, 3)
+			bp.Parent = bRow
+			bRow.Parent = logScroll
+		end
+	end
+end
+
+local function renderAssetLogOnly()
+	local cam = Workspace.CurrentCamera
+	local vp = if cam then cam.ViewportSize else Vector2.new(844, 390)
+	panel.Size = UDim2.fromOffset(math.clamp(math.floor(vp.X - 36), 320, 560), math.clamp(math.floor(vp.Y - 84), 250, 330))
+
+	for _, ch in ipairs(logScroll:GetChildren()) do
+		ch:Destroy()
+	end
+	local pad = Instance.new("UIPadding")
+	pad.PaddingBottom = UDim.new(0, 8)
+	pad.PaddingRight = UDim.new(0, 6)
+	pad.Parent = logScroll
+
+	local layout = Instance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 4)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = logScroll
+
+	headerLbl.Text = "[SF-ASSET] Server Asset Status"
+	headerLbl.TextColor3 = Color3.fromRGB(242, 182, 102)
+
+	local raw = Workspace:GetAttribute("SolsticeAssetLog")
+	local lines = if type(raw) == "string" and raw ~= "" then string.split(raw, "\n") else { "[SF-ASSET] Pending | AssetLoader still running or no log set" }
+	local orderIdx = 0
+	for _, ln in ipairs(lines) do
+		if ln ~= "" then
+			orderIdx += 1
+			local isFail = string.find(ln, "FAIL", 1, true) ~= nil
+			local isOk = string.find(ln, "OK |", 1, true) ~= nil or string.find(ln, "HERO |", 1, true) ~= nil or string.find(ln, "SUMMARY |", 1, true) ~= nil
+			local row = Instance.new("TextLabel")
+			row.BackgroundColor3 = if isFail then Color3.fromRGB(58, 28, 32) elseif isOk then Color3.fromRGB(24, 34, 42) else Color3.fromRGB(26, 28, 34)
+			row.BackgroundTransparency = 0.20
+			row.Size = UDim2.new(1, -6, 0, 22)
+			row.AutomaticSize = Enum.AutomaticSize.Y
+			row.Font = Enum.Font.Code
+			row.TextSize = 11
+			row.TextWrapped = true
+			row.TextXAlignment = Enum.TextXAlignment.Left
+			row.TextColor3 = if isFail then Color3.fromRGB(255, 186, 178) elseif isOk then Color3.fromRGB(218, 242, 228) else Color3.fromRGB(190, 198, 210)
+			row.Text = ln
+			row.LayoutOrder = orderIdx
+			row.ZIndex = 34
+			addCorner(row, 6)
+			local rp = Instance.new("UIPadding")
+			rp.PaddingLeft = UDim.new(0, 6)
+			rp.PaddingRight = UDim.new(0, 6)
+			rp.PaddingTop = UDim.new(0, 3)
+			rp.PaddingBottom = UDim.new(0, 3)
+			rp.Parent = row
+			row.Parent = logScroll
+		end
+	end
 end
 
 local function runFullAudit(): { TestResult }
@@ -303,7 +420,7 @@ local function runFullAudit(): { TestResult }
 	local controls = InteractionRegistry.Controls
 	if not controls or not controls.GetHudGui then
 		record(false, "InteractionRegistry.Controls", "GlassHUD Controls not exported (HUD script errored)")
-		testGui.Enabled = true
+		testGui.Enabled = isStudio
 		lastResults = results
 		renderPanelResults(results)
 		runningTest = false
@@ -664,7 +781,7 @@ local function runFullAudit(): { TestResult }
 		veil.Visible = true
 	end
 	InteractionRegistry.TestMode = false
-	testGui.Enabled = true
+	testGui.Enabled = isStudio
 
 	local passCount = 0
 	local failCount = 0
@@ -686,15 +803,20 @@ end
 toggleBtn.Activated:Connect(function()
 	if panel.Visible then
 		panel.Visible = false
+		if not isStudio then
+			testGui.Enabled = false
+		end
 		return
 	end
 	if #lastResults == 0 then
 		task.spawn(function()
 			runFullAudit()
+			testGui.Enabled = true
 			panel.Visible = true
 		end)
 	else
 		renderPanelResults(lastResults)
+		testGui.Enabled = true
 		panel.Visible = true
 	end
 end)
@@ -703,12 +825,65 @@ rerunBtn.Activated:Connect(function()
 	panel.Visible = false
 	task.spawn(function()
 		runFullAudit()
+		testGui.Enabled = true
 		panel.Visible = true
 	end)
 end)
 
 closePanelBtn.Activated:Connect(function()
 	panel.Visible = false
+	if not isStudio then
+		testGui.Enabled = false
+	end
+end)
+
+local lastCmdAt = 0
+local pendingChatTest = false
+local function handleChatCommand(rawText: string)
+	if not isOwner and not isStudio then
+		return
+	end
+	if type(rawText) ~= "string" then
+		return
+	end
+	local cmd = string.lower(string.match(rawText, "^%s*(.-)%s*$") or "")
+	if cmd == "/sftest" or cmd == "sftest" then
+		local now = os.clock()
+		if (now - lastCmdAt) < 0.5 then
+			return
+		end
+		lastCmdAt = now
+		if runningTest or pendingChatTest then
+			return
+		end
+		pendingChatTest = true
+		task.spawn(function()
+			waitUntilReady()
+			testGui.Enabled = true
+			runFullAudit()
+			testGui.Enabled = true
+			panel.Visible = true
+			pendingChatTest = false
+		end)
+	elseif cmd == "/sfassets" or cmd == "sfassets" then
+		local now = os.clock()
+		if (now - lastCmdAt) < 0.5 then
+			return
+		end
+		lastCmdAt = now
+		renderAssetLogOnly()
+		testGui.Enabled = true
+		panel.Visible = true
+	end
+end
+
+localPlayer.Chatted:Connect(handleChatCommand)
+pcall(function()
+	TextChatService.MessageReceived:Connect(function(msg: TextChatMessage)
+		if msg.TextSource and msg.TextSource.UserId == localPlayer.UserId then
+			handleChatCommand(msg.Text)
+		end
+	end)
 end)
 
 if isStudio then

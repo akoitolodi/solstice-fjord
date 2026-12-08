@@ -478,11 +478,21 @@ def validate_luau_and_contracts(xml_root: ET.Element):
     selftest_src = sources.get("SelfTest.client.luau", "")
     if not selftest_src:
         raise ValidationError("Missing src/client/SelfTest.client.luau")
-    for req_st in ("GetGuiObjectsAtPosition", "pcall(", "[SF-TEST]", "RunService:IsStudio()", "controls.ExitPhotoMode()", "if not isStudio then"):
+    for req_st in (
+        "GetGuiObjectsAtPosition",
+        "pcall(",
+        "[SF-TEST]",
+        "RunService:IsStudio()",
+        "controls.ExitPhotoMode()",
+        "toggleBtn.Visible = isStudio",
+        "testGui.Enabled = isStudio",
+        "/sftest",
+        "SolsticeAssetLog",
+    ):
         if req_st not in selftest_src:
             raise ValidationError(f"SelfTest.client.luau missing '{req_st}'")
     if "isStudio or isOwner" in selftest_src:
-        raise ValidationError("SelfTest.client.luau must be Studio-only (remove isOwner bypass)")
+        raise ValidationError("SelfTest.client.luau must not show visible UI on isStudio or isOwner")
 
     # Round 2 Part B Atmosphere & Arrival Glide gates
     atmo_src = sources.get("AtmosphereClient.client.luau", "")
@@ -535,6 +545,8 @@ def validate_luau_and_contracts(xml_root: ET.Element):
     for req_p1 in ("AssetCatalog.luau", "AssetLoader.luau"):
         if req_p1 not in sources:
             raise ValidationError(f"Missing Part 1 file: {req_p1}")
+    if "SolsticeAssetLog" not in sources.get("AssetLoader.luau", ""):
+        raise ValidationError("AssetLoader.luau missing SolsticeAssetLog Workspace attribute")
     tm_src = sources.get("TerrainMath.luau", "")
     if "TerrainMath.slopeAt" not in tm_src:
         raise ValidationError("TerrainMath.luau missing slopeAt")

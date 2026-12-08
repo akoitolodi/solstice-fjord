@@ -14,6 +14,13 @@ local AssetCatalog = require(Modules:WaitForChild("AssetCatalog"))
 
 local AssetLoader = {}
 
+local assetLogLines: { string } = {}
+
+local function logAsset(line: string)
+	print(line)
+	table.insert(assetLogLines, line)
+end
+
 type TemplateInfo = {
 	slot: string,
 	model: Model,
@@ -173,7 +180,7 @@ end
 
 local function loadSlotTemplate(slotName: string, slotDef: AssetCatalog.AssetSlotDef): TemplateInfo?
 	if slotDef.id <= 0 then
-		print(string.format("[SF-ASSET] FALLBACK | %s | 0 | blank slot (using procedural fallback) | 0 parts", slotName))
+		logAsset(string.format("[SF-ASSET] FALLBACK | %s | 0 | blank slot (using procedural fallback) | 0 parts", slotName))
 		return nil
 	end
 
@@ -181,7 +188,7 @@ local function loadSlotTemplate(slotName: string, slotDef: AssetCatalog.AssetSlo
 		return InsertService:LoadAsset(slotDef.id)
 	end)
 	if not ok or not containerOrErr or typeof(containerOrErr) ~= "Instance" then
-		print(string.format("[SF-ASSET] FAIL | %s | %d | %s | 0 parts", slotName, slotDef.id, tostring(containerOrErr)))
+		logAsset(string.format("[SF-ASSET] FAIL | %s | %d | %s | 0 parts", slotName, slotDef.id, tostring(containerOrErr)))
 		return nil
 	end
 
@@ -204,12 +211,12 @@ local function loadSlotTemplate(slotName: string, slotDef: AssetCatalog.AssetSlo
 	local sanCount, keptLights, removedStr = sanitizeModel(model, slotName, slotDef)
 	if sanCount == 0 then
 		model:Destroy()
-		print(string.format("[SF-ASSET] FAIL | %s | %d | 0 parts after sanitize (removed=%s) | 0 parts", slotName, slotDef.id, removedStr))
+		logAsset(string.format("[SF-ASSET] FAIL | %s | %d | 0 parts after sanitize (removed=%s) | 0 parts", slotName, slotDef.id, removedStr))
 		return nil
 	end
 
 	local normCount, texturedCanopy = configureNormalizedParts(model, slotName, slotDef)
-	print(
+	logAsset(
 		string.format(
 			"[SF-ASSET] OK | %s | %d | removed=%s texturedCanopy=%s | %d parts",
 			slotName,
@@ -259,6 +266,7 @@ local function getExistingTreeCenterAndGroup(treeModel: Model): (Vector3?, strin
 end
 
 function AssetLoader.LoadAndPlace(worldFolder: Instance)
+	table.clear(assetLogLines)
 	local templates: { [string]: TemplateInfo } = {}
 	for _, slotName in ipairs(AssetCatalog.SlotOrder) do
 		local def = AssetCatalog.Slots[slotName]
@@ -363,9 +371,9 @@ function AssetLoader.LoadAndPlace(worldFolder: Instance)
 			false
 		)
 		if okPlace and thClone then
-			print(string.format("[SF-ASSET] HERO | TreeHouse_A | count=1 | parts=%d | lights=%d", thTpl.partCount, thTpl.lightCount))
+			logAsset(string.format("[SF-ASSET] HERO | TreeHouse_A | count=1 | parts=%d | lights=%d", thTpl.partCount, thTpl.lightCount))
 		else
-			print("[SF-ASSET] HERO | TreeHouse_A | skipped (budget/raycast)")
+			logAsset("[SF-ASSET] HERO | TreeHouse_A | skipped (budget/raycast)")
 		end
 	end
 
@@ -395,7 +403,7 @@ function AssetLoader.LoadAndPlace(worldFolder: Instance)
 				end
 			end
 		end
-		print(string.format("[SF-ASSET] HERO | ChristmasTree_A | count=%d | parts=%d | lights=%d", placedHeroTrees, ctTpl.partCount * placedHeroTrees, ctTpl.lightCount * placedHeroTrees))
+		logAsset(string.format("[SF-ASSET] HERO | ChristmasTree_A | count=%d | parts=%d | lights=%d", placedHeroTrees, ctTpl.partCount * placedHeroTrees, ctTpl.lightCount * placedHeroTrees))
 	end
 
 	-- 2. Replace matching procedural Nature trees within budget
@@ -554,7 +562,8 @@ function AssetLoader.LoadAndPlace(worldFolder: Instance)
 		info.model:Destroy()
 	end
 
-	print(string.format("[SF-ASSET] SUMMARY | addedParts=%d/%d | replacedNature=%d | replacedDetails=%d", addedParts, AssetCatalog.MAX_ADDED_PARTS, replacedNature, replacedDetails))
+	logAsset(string.format("[SF-ASSET] SUMMARY | addedParts=%d/%d | replacedNature=%d | replacedDetails=%d", addedParts, AssetCatalog.MAX_ADDED_PARTS, replacedNature, replacedDetails))
+	Workspace:SetAttribute("SolsticeAssetLog", table.concat(assetLogLines, "\n"))
 	Workspace:SetAttribute("AssetsLoaded", true)
 end
 
